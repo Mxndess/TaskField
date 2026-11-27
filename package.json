@@ -1,0 +1,16 @@
+{
+  "name": "taskfield",
+  "version": "0.1.0",
+  "description": "Planner interno da TaskField: quadros de atividades, firmware e equipamentos.",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "license": "MIT"
+}

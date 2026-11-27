@@ -1,0 +1,184 @@
+// Ponto de entrada: autenticação, layout e roteamento por hash.
+import { api } from './api.js';
+import { h, clear, fill, icon, avatar, toastError, ROLE_LABELS } from './dom.js';
+import { renderLogin } from './views/login.js';
+import { renderHome, newBoardModal } from './views/home.js';
+import { renderTasks } from './views/tasks.js';
+import { renderBoard } from './views/board.js';
+import { renderUsers } from './views/users.js';
+import { renderProfile } from './views/profile.js';
+import { renderFirmwareList, renderFirmwareModel } from './views/firmware.js';
+import { renderCalendar } from './views/calendar.js';
+import { renderReports } from './views/reports.js';
+import { renderIntegrations } from './views/integrations.js';
+import { renderTrash } from './views/trash.js';
+import { renderArchived } from './views/archived.js';
+import { renderSchedule } from './views/schedule.js';
+import { renderTechnicians, renderClients } from './views/people.js';
+
+export const state = {
+  user: null,
+  users: [],
+  boards: [],
+  archivedCount: 0,
+  usersById: new Map(),
+};
+
+const root = document.getElementById('root');
+let shell = null; // { app, sidebar, main }
+let cleanup = null;
+
+export async function loadUsers() {
+  const { users } = await api.get('/api/users');
+  state.users = users;
+  state.usersById = new Map(users.map((u) => [u.id, u]));
+}
+
+export async function refreshBoards() {
+  const { boards, archived_count } = await api.get('/api/boards');
+  state.boards = boards;
+  state.archivedCount = archived_count || 0;
+  if (shell) renderSidebar();
+}
+
+export const navigate = (hash) => { location.hash = hash; };
+
+/** Pode criar/editar? (Visualizador é somente leitura.) */
+export const canEdit = () => state.user?.role !== 'viewer';
+export const isAdmin = () => state.user?.role === 'admin';
+/** Pode excluir algo criado por ownerId? (admin ou o próprio autor). */
+export const canDeleteOwned = (ownerId) => isAdmin() || (canEdit() && ownerId === state.user?.id);
+
+async function boot() {
+  try {
+    const { user } = await api.get('/api/auth/me');
+    state.user = user;
+  } catch {
+    state.user = null;
+  }
+  if (!state.user) {
+    shell = null;
+    const { needsSetup } = await api.get('/api/auth/status');
+    fill(root, renderLogin({ needsSetup, onLogin: boot }));
+    return;
+  }
+  await Promise.all([loadUsers(), refreshBoards()]);
+  buildShell();
+  route();
+}
+
+function buildShell() {
+  const sidebar = h('aside', { class: 'sidebar' });
+  const main = h('main', { class: 'main', id: 'main' });
+  const app = h('div', { class: 'app' },
+    sidebar,
+    h('div', { style: { minWidth: 0, display: 'flex', flexDirection: 'column', height: '100vh' } },
+      h('div', { class: 'mobile-bar' },
+        h('button', { class: 'icon-btn', 'aria-label': 'Abrir menu', onclick: () => app.classList.toggle('nav-open') }, icon('menu')),
+        h('img', { src: '/img/logo-taskfield.svg', alt: 'TaskField' })),
+      main));
+  main.style.flex = '1';
+  shell = { app, sidebar, main };
+  document.body.classList.toggle('viewer', !canEdit());
+  fill(root, app);
+  renderSidebar();
+}
+
+function renderSidebar() {
+  const { sidebar } = shell;
+  const hash = location.hash || '#/';
+  const link = (href, ico, label, extra) => h('a', { class: `nav-link${hash === href ? ' active' : ''}`, href }, icon(ico), h('span', { class: 'label' }, label), extra);
+
+  fill(sidebar, 
+    h('a', { class: 'brand', href: '#/' }, h('img', { src: '/img/logo-taskfield.svg', alt: 'TaskField' })),
+    link('#/', 'home', 'Início'),
+    link('#/tasks', 'tasks', 'Minhas tarefas'),
+    h('div', { class: 'nav-section' }, 'Quadros',
+      h('button', { class: 'icon-btn', 'data-write': true, style: { width: '24px', height: '24px' }, 'aria-label': 'Novo quadro', title: 'Novo quadro', onclick: () => newBoardModal() }, icon('plus'))),
+    state.boards.length
+      ? state.boards.map((b) => h('a', { class: `nav-link${hash === `#/board/${b.id}` ? ' active' : ''}`, href: `#/board/${b.id}` },
+        h('span', { class: 'dot', style: { background: b.color } }), h('span', { class: 'label' }, b.name),
+        b.cards_late > 0 && h('span', { class: 'badge red', title: 'Tarefas atrasadas' }, b.cards_late)))
+      : h('div', { class: 'faint small', style: { padding: '4px 10px' } }, 'Nenhum quadro ainda'),
+    state.archivedCount > 0 && h('a', { class: `nav-link small-link${hash === '#/archived' ? ' active' : ''}`, href: '#/archived' },
+      icon('archive'), h('span', { class: 'label' }, 'Arquivados'), h('span', { class: 'badge' }, state.archivedCount)),
+    h('div', { class: 'nav-section' }, 'Campo'),
+    link('#/schedule', 'truck', 'Agendamentos'),
+    link('#/technicians', 'user', 'Técnicos'),
+    link('#/clients', 'pin', 'Clientes'),
+    h('div', { class: 'nav-section' }, 'Engenharia'),
+    h('a', { class: `nav-link${hash.startsWith('#/firmware') ? ' active' : ''}`, href: '#/firmware' }, icon('chip'), h('span', { class: 'label' }, 'Firmware')),
+    link('#/calendar', 'calendar', 'Calendário'),
+    link('#/reports', 'chart', 'Relatórios'),
+    link('#/integrations', 'key', 'Integração com IA'),
+    link('#/trash', 'trash', 'Lixeira'),
+    state.user.role === 'admin' && [h('div', { class: 'nav-section' }, 'Administração'), link('#/users', 'users', 'Usuários')],
+    h('div', { class: 'spacer' }),
+    h('div', { class: 'user-box' },
+      avatar(state.user, 'lg'),
+      h('a', { class: 'info', href: '#/profile', style: { color: 'inherit', textDecoration: 'none' } },
+        h('div', { class: 'name' }, state.user.name),
+        h('div', { class: 'role' }, ROLE_LABELS[state.user.role] || state.user.role)),
+      h('button', { class: 'icon-btn', title: 'Sair', 'aria-label': 'Sair', onclick: logout }, icon('logout'))),
+  );
+}
+
+async function logout() {
+  try { await api.post('/api/auth/logout'); } catch {}
+  state.user = null;
+  location.hash = '#/';
+  boot();
+}
+
+let currentView = null; // { key, update?, cleanup? }
+
+async function route() {
+  if (!shell) return;
+  const hash = location.hash || '#/';
+  shell.app.classList.remove('nav-open');
+
+  // Mesmo quadro, só mudou o cartão aberto: não recarrega a página.
+  const bm = hash.match(/^#\/board\/(\d+)(?:\/card\/(\d+))?$/);
+  if (bm && currentView?.key === `board:${bm[1]}` && currentView.update) {
+    currentView.update(bm[2] ? Number(bm[2]) : null);
+    return;
+  }
+
+  cleanup?.();
+  cleanup = null;
+  currentView = null;
+  renderSidebar();
+  const main = clear(shell.main);
+  main.append(h('div', { class: 'loading' }, h('div', { class: 'spinner' })));
+  try {
+    let m;
+    let view;
+    if (hash === '#/' || hash === '') view = await renderHome();
+    else if (hash === '#/tasks') view = await renderTasks();
+    else if ((m = hash.match(/^#\/board\/(\d+)(?:\/card\/(\d+))?$/))) view = await renderBoard(Number(m[1]), m[2] ? Number(m[2]) : null);
+    else if (hash === '#/schedule') view = await renderSchedule();
+    else if (hash === '#/technicians') view = await renderTechnicians();
+    else if (hash === '#/clients') view = await renderClients();
+    else if (hash === '#/calendar') view = await renderCalendar();
+    else if (hash === '#/reports') view = await renderReports();
+    else if (hash === '#/integrations') view = await renderIntegrations();
+    else if (hash === '#/trash') view = await renderTrash();
+    else if (hash === '#/archived') view = await renderArchived();
+    else if (hash === '#/firmware') view = await renderFirmwareList();
+    else if ((m = hash.match(/^#\/firmware\/(\d+)$/))) view = await renderFirmwareModel(Number(m[1]));
+    else if (hash === '#/users' && state.user.role === 'admin') view = await renderUsers();
+    else if (hash === '#/profile') view = await renderProfile();
+    else view = { el: h('div', { class: 'page' }, h('h1', null, 'Página não encontrada'), h('p', { class: 'muted' }, h('a', { href: '#/' }, 'Voltar ao início'))) };
+    fill(main, view.el);
+    cleanup = view.cleanup || null;
+    currentView = { key: bm ? `board:${bm[1]}` : hash, update: view.update };
+    view.mounted?.();
+  } catch (e) {
+    fill(main, h('div', { class: 'page' }, h('h1', null, 'Erro ao carregar'), h('p', { class: 'muted' }, e.message)));
+    if (e.status !== 401) toastError(e);
+  }
+}
+
+window.addEventListener('hashchange', route);
+window.addEventListener('auth:expired', () => { if (state.user) { state.user = null; boot(); } });
+boot();

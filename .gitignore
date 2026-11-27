@@ -1,0 +1,8 @@
+node_modules/
+data/
+*.log
+.env
+
+# Configuração local (caminhos desta máquina)
+planner.config.json
+data-ANTIGO-nao-usar/

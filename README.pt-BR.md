@@ -1,0 +1,185 @@
+# TaskField
+
+> 🇺🇸 [English version](README.md)
+
+Sistema web para equipes pequenas organizarem **tarefas** (quadros Kanban), **versões de firmware** de equipamentos e o **agendamento de técnicos em campo**, com cálculo de custo por distância e fechamento mensal.
+Feito em **HTML, CSS e JavaScript puros**. O servidor é Node.js, **sem nenhuma dependência externa**, e o banco SQLite vem embutido no Node.
+
+![Quadro de tarefas](docs/screenshots/board.png)
+
+## Como rodar
+
+Requisito: **Node.js 22.13 ou superior** (recomendado: 24).
+
+```bash
+cd taskfield
+npm start            # ou: node server.js
+```
+
+Depois abra **http://localhost:3000**. No primeiro acesso, o sistema pede para criar a conta do administrador.
+
+Outras pessoas da mesma rede podem acessar por `http://IP-DO-SEU-PC:3000`.
+
+| Variável   | Padrão   | Descrição                          |
+|------------|----------|------------------------------------|
+| `PORT`     | `3000`   | Porta HTTP                         |
+| `HOST`     | `0.0.0.0`| Interface de rede                  |
+| `DATA_DIR` | `./data` | Onde ficam o banco e os anexos     |
+
+Para desenvolvimento com recarga automática: `npm run dev`.
+
+### Abrir com dois cliques (Windows)
+
+- **`Iniciar Planner.vbs`**: liga o servidor em segundo plano, sem janela, e abre o navegador. Se o servidor já estiver ligado, só abre o navegador. O log fica em `servidor.log`, na raiz do projeto.
+- **`Parar Planner.vbs`**: desliga o servidor.
+
+Para criar um atalho com o ícone da TaskField, aponte o atalho para `wscript.exe "<pasta>\Iniciar Planner.vbs"` e escolha o ícone `public/img/taskfield.ico`. Se a pasta do projeto mudar de lugar, recrie o atalho.
+
+## Tarefas e quadros
+
+- Login individual com senha criptografada (scrypt), sessão em cookie HttpOnly e limite de tentativas
+- Perfis **Administrador** e **Membro**; administradores criam, editam e desativam usuários e redefinem senhas
+- **Quadros** com cor, descrição, arquivamento e exclusão
+- **Colunas** que podem ser criadas, renomeadas, reordenadas (arrastar) e excluídas
+- **Tarefas** com arrastar e soltar entre colunas, responsáveis, etiquetas, prioridade, data de início, prazo, checklist, comentários e anexos (até 50 MB)
+- **Filtros** por texto, responsável, etiqueta, prioridade e prazo
+- **Minhas tarefas**: tudo o que está atribuído a você, agrupado por prazo
+- **Registro de atividades** por quadro e por tarefa: quem fez o quê e quando
+
+## Firmware
+
+- **Modelos de equipamento** (ex.: um rastreador, uma câmera): todos podem criar e editar; excluir fica com quem criou ou com um administrador
+- **Versões** cadastradas manualmente: número, data, status (Desenvolvimento, Em teste, Estável ou Obsoleta), notas da versão e a marcação de **versão atual**
+- Cada versão guarda o **código-fonte em .zip** (o servidor confere se é mesmo um zip) e, se quiser, o **binário** compilado, até 300 MB cada. O SHA-256 é calculado para conferir a integridade
+- **Atualizações em campo**: um registro manual de qual versão foi instalada, vinda de qual versão, em qual cliente ou equipamentos, quantos e quando
+
+- **Vínculo com tarefas**: no modal da tarefa, vincule uma ou mais versões (ex.: Modelo X 2.3.1). O cartão no quadro mostra um selo com a versão, o quadro ganha um filtro por modelo de firmware, e cada versão lista as tarefas vinculadas a ela
+
+## Agendamento de técnicos (campo)
+
+Para instalações, manutenções, retiradas e trocas de equipamento. **Os técnicos não têm login**: são um cadastro gerenciado pela equipe do escritório.
+
+- **Técnicos**: próprio ou terceirizado, telefone, CPF/CNPJ, PIX, **endereço base** (marcado no mapa) e quanto cobra: **valor por km** de deslocamento e uma **tabela de preço por tipo de serviço**, cobrado **por veículo** ou **por visita**. Os tipos padrão são Instalação, Manutenção, Retirada e Troca de equipamento, e a equipe pode **adicionar novos** (ex.: Vídeo telemetria) pelo cadastro do técnico ou em Técnicos → Tipos de serviço (renomear, desativar ou reativar). Quem tem visitas no histórico não pode ser excluído, só desativado
+- **Clientes**: contato e endereço. O endereço do cliente vira o local padrão da visita
+- **Agenda da semana**: uma linha por técnico e um dia por coluna. Arrastar uma visita muda o dia ou o técnico (o custo é recalculado). Conflitos de horário do mesmo técnico ficam em vermelho
+- **Sugerir técnicos pela distância**: mostra os técnicos ativos ordenados pela distância por estrada até o local, com o custo estimado (km × valor por km, ida e volta ou só ida) e quem já tem visita no horário, tudo num mapa. A página Técnicos → "Mapa e distâncias" faz a mesma consulta para qualquer endereço
+- **Custo da visita = soma dos serviços + deslocamento**. Uma visita pode ter **vários serviços** (ex.: Instalação em 3 veículos + Vídeo telemetria). Cada linha: valor da tabela do técnico × quantidade (ou fixo por visita). Deslocamento: km × valor por km (ida e volta ou só ida). Os valores ficam **gravados na visita**, então reajustar a tabela não muda visitas antigas. Dá para ajustar o valor do serviço ou a distância só naquela visita, e lançar o custo final combinado
+- **Indisponibilidade**: folga, férias, atestado, outro serviço etc., para um dia, um período, só um horário ou **toda semana** (ex.: não atende aos sábados). Na agenda, o dia aparece hachurado com o motivo. **Ninguém consegue agendar** o técnico nesse período (formulário, arrastar na agenda ou API); só um **administrador** pode agendar mesmo assim, com confirmação, e a visita registra quem liberou e quando. Na sugestão, técnicos indisponíveis vão para o fim da lista. Ao criar um bloqueio, o sistema lista as visitas já marcadas que caem nele. Remover um bloqueio guarda quem removeu
+- **Firmware**: a visita pode ter modelo e versão. Ao concluir, o sistema registra automaticamente a atualização em **Firmware → Atualizações em campo** (cliente, placas, quantidade e data)
+- **Fechamento mensal**: por técnico, mostra visitas concluídas, total separado em **serviços**, **deslocamento** e **ajustes** (diferença do custo final para o estimado), km rodados, pago e a pagar, com o botão "Pagar" (marca o mês como pago) e a **exportação para Excel (.xlsx)**, com uma aba de resumo por técnico e outra com cada visita (valores em R$, datas, filtros e totais por fórmula). O .xlsx é gerado pelo próprio servidor, sem bibliotecas (`src/xlsx.js`)
+
+**Mapas e distâncias** usam serviços gratuitos, sem chave nem cadastro, sempre chamados pelo servidor:
+- **Imagens do mapa**: OpenStreetMap, servidas pelo próprio planner em `/api/tiles` com cache em `dataDir/tiles` (renovado a cada 30 dias). A política do OSM bloqueia o acesso direto do navegador sem identificação
+- **Endereços**: CEP pelo ViaCEP, depois Nominatim e Photon em paralelo, testando variações do texto (sem bairro, sem número). Cada resultado mostra a precisão (exato, rua ou aproximado). O ponto fica **travado**: para mudá-lo, use "Ajustar no mapa", clique no local e "Confirmar local". Se o ponto ficar a mais de 1 km do endereço encontrado, o sistema pede confirmação; com um ajuste pendente, não dá para salvar
+- **Distância por estrada**: OSRM. Se ele não responder, o sistema usa a linha reta e avisa
+- Mapa: Leaflet, incluído em `public/vendor/leaflet`
+
+É preciso ter internet no PC do servidor.
+
+## Perfis e permissões
+
+| Ação | Visualizador | Membro | Administrador |
+|---|:-:|:-:|:-:|
+| Ver quadros, tarefas, calendário, relatórios, firmware e baixar arquivos | ✓ | ✓ | ✓ |
+| Criar e editar tarefas, quadros, colunas, etiquetas, modelos e versões | | ✓ | ✓ |
+| Enviar .zip ou binário para uma versão que ainda não tem arquivo | | ✓ | ✓ |
+| Excluir tarefa, quadro ou modelo de firmware | | só os que criou | ✓ |
+| Excluir versão de firmware, substituir ou remover arquivo já enviado | | | ✓ |
+| Restaurar itens da lixeira | | ✓ | ✓ |
+| Excluir definitivamente ou esvaziar a lixeira | | | ✓ |
+| Gerenciar usuários | | | ✓ |
+
+As regras valem para o site, para a API REST e para a IA (MCP). Com o token de um Visualizador, a IA só recebe as ferramentas de consulta.
+
+**Lixeira**: tarefas, quadros, modelos e versões excluídos ficam restauráveis por 30 dias, com comentários, anexos, arquivos e vínculos. Depois disso, o servidor apaga tudo de vez automaticamente (ao iniciar e a cada 6 horas), inclusive os arquivos em disco.
+
+## Calendário e relatórios
+
+- **Calendário mensal**: mostra as tarefas no dia do prazo. Arrastar uma tarefa para outro dia muda o prazo, e clicar abre o detalhe sem sair do calendário. Há filtros por quadro e por pessoa, e o calendário também mostra os lançamentos de firmware e as atualizações em campo. No celular, vira uma lista por dia
+- **Relatórios**: escolha de período (presets ou datas personalizadas) e de quadro. Mostram indicadores (criadas, concluídas, em aberto, atrasadas, % no prazo), um gráfico semanal de criadas e concluídas (com visão em tabela), desempenho por pessoa e por quadro e o firmware do período
+- **Exportar Excel (.xlsx)**: uma aba para cada parte do relatório (Resumo, Tarefas, Por semana, Por pessoa, Por quadro, Firmware e Lançamentos), com datas, porcentagens, filtros e totais por fórmula
+
+## Integração com IA
+
+Na página **Integração com IA**, cada usuário gera os próprios **tokens de API**. O banco guarda só o hash SHA-256 do token, e cada um pode ser revogado a qualquer momento. A IA age em nome do dono do token, com as mesmas permissões, e as ações dela entram no histórico.
+
+**Servidor MCP**: `POST /api/mcp` (HTTP streamable, JSON-RPC, sem estado), com o cabeçalho `Authorization: Bearer ep_...`.
+
+```bash
+# Claude Code
+claude mcp add --transport http taskfield http://localhost:3000/api/mcp --header "Authorization: Bearer SEU_TOKEN"
+```
+
+Para o Claude Desktop, use `npx mcp-remote`. A página do app mostra a configuração pronta.
+
+Ferramentas: `list_boards`, `get_board`, `search_tasks`, `get_task`, `my_tasks`, `list_users`, `create_task`, `update_task`, `add_comment`, `add_checklist_item`, `set_checklist_item`, `list_firmware_models`, `get_firmware_model`, `create_firmware_model`, `create_firmware_version`, `update_firmware_version`, `register_firmware_update`, `link_firmware_to_task`, `unlink_firmware_from_task`, `report_summary`. As ferramentas aceitam nomes em vez de ids (ex.: quadro "engenharia", pessoa "ana" ou "me", modelo "x3", versão "v2.3.1").
+
+A **API REST** também aceita o token: `curl http://localhost:3000/api/my-tasks -H "Authorization: Bearer SEU_TOKEN"`.
+
+O limite de tamanho pode ser alterado com a variável `FIRMWARE_MAX_MB`. Lembre de ajustar também `MAX_MB` em `public/js/views/firmware.js`.
+
+## Estrutura
+
+```
+server.js            servidor HTTP + arquivos estáticos
+src/db.js            schema SQLite
+src/auth.js          senhas e sessões
+src/http.js          roteador e utilitários
+src/routes/          API REST (auth, users, boards, cards, firmware, schedule, reports...)
+src/mcp.js           servidor MCP para assistentes de IA
+src/xlsx.js          gerador de planilhas .xlsx sem dependências
+src/geo.js           geocodificação e distâncias (ViaCEP, Nominatim, Photon, OSRM)
+public/              frontend (HTML/CSS/JS, sem build)
+planner.config.json  caminhos do banco e do backup nesta máquina (não versionar)
+```
+
+## Configuração (`planner.config.json`)
+
+O arquivo fica na raiz do projeto e não vai para o Git. Copie `planner.config.example.json` e ajuste os caminhos:
+
+```json
+{
+  "dataDir": "C:\\TaskField\\data",
+  "backupDir": "C:\\Backups\\TaskField",
+  "backupKeep": 30,
+  "backupEveryHours": 24
+}
+```
+
+- **`dataDir`**: guarda o banco e os anexos. **Nunca use uma pasta sincronizada** (OneDrive, Dropbox, Google Drive): sincronizar o SQLite enquanto o servidor grava pode corromper o banco.
+- **`backupDir`**: onde salvar os backups automáticos. Aqui pode ser uma pasta sincronizada (OneDrive etc.), porque os backups são arquivos prontos e fechados.
+- As variáveis de ambiente `DATA_DIR`, `BACKUP_DIR`, `BACKUP_KEEP` e `BACKUP_EVERY_HOURS` têm prioridade sobre o arquivo.
+
+## Backup e restauração
+
+- O **backup automático** roda com o servidor ligado: uma cópia consistente do banco (`planner-AAAA-MM-DD_HHMMSS.db`) mais os anexos novos (`uploads/`). Ele acontece 15 segundos depois de o servidor iniciar, se o último backup for mais antigo que `backupEveryHours`, e é conferido de hora em hora. Ficam as últimas `backupKeep` cópias.
+- O admin pode disparar um backup na hora em **Usuários → Backup → Fazer backup agora**, onde também vê o último backup feito.
+
+**Para restaurar:**
+1. Desligue o servidor (`Parar Planner.vbs`).
+2. Em `dataDir`, renomeie o `planner.db` atual (por segurança) e apague `planner.db-wal` e `planner.db-shm`, se existirem.
+3. Copie o backup escolhido para `dataDir` com o nome `planner.db`.
+4. Copie o conteúdo de `backupDir/uploads` para `dataDir/uploads`, sem apagar nada que já esteja lá.
+5. Ligue o servidor de novo.
+
+## API
+
+Todas as rotas ficam em `/api/*` e usam JSON. As principais:
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/api/auth/login` | `{ email, password }` |
+| GET | `/api/boards` | lista quadros |
+| GET | `/api/boards/:id` | quadro completo (colunas, etiquetas, tarefas) |
+| POST | `/api/cards` | `{ column_id, title, ... }` |
+| PATCH | `/api/cards/:id` | `title, description, priority, start_date, due_date, column_id, position, completed, assignees[], labels[]` |
+| GET | `/api/my-tasks` | tarefas abertas do usuário logado |
+
+## Ideias para o futuro
+
+- Notificações por e-mail
+- Deploy com acesso externo (ex.: Cloudflare Tunnel)
+
+## Licença
+
+[MIT](LICENSE)
