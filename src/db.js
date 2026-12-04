@@ -395,6 +395,31 @@ CREATE INDEX IF NOT EXISTS idx_appt_services ON appointment_services(appointment
   }
 }
 
+// 7) Scripts de equipamento: arquivo por versão de script, ligado a um modelo e (opcionalmente) a clientes.
+db.exec(`
+CREATE TABLE IF NOT EXISTS equipment_scripts (
+  id          INTEGER PRIMARY KEY,
+  model_id    INTEGER NOT NULL REFERENCES equipment_models(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  notes       TEXT NOT NULL DEFAULT '',
+  file_stored TEXT, file_name TEXT, file_size INTEGER, file_sha256 TEXT,
+  created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at  TEXT,
+  deleted_by  INTEGER,
+  UNIQUE (model_id, name)
+);
+CREATE TABLE IF NOT EXISTS script_clients (
+  script_id  INTEGER NOT NULL REFERENCES equipment_scripts(id) ON DELETE CASCADE,
+  client_id  INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (script_id, client_id)
+);
+CREATE INDEX IF NOT EXISTS idx_script_clients_client ON script_clients(client_id);
+`);
+
 export const TRASH_DAYS = 30;
 
 /** Executa fn dentro de uma transação. */

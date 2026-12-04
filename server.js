@@ -18,16 +18,18 @@ import shortcutRoutes from './src/routes/shortcut.js';
 import adminRoutes from './src/routes/admin.js';
 import scheduleRoutes from './src/routes/schedule.js';
 import tileRoutes from './src/routes/tiles.js';
+import scriptRoutes from './src/routes/scripts.js';
 import { scheduleBackups } from './src/backup.js';
 import { DATA_DIR } from './src/db.js';
 import { registerMcp } from './src/mcp.js';
+import { watchAddresses } from './src/network.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 
 const router = new Router();
-[authRoutes, userRoutes, boardRoutes, cardRoutes, firmwareRoutes, reportRoutes, tokenRoutes, trashRoutes, shortcutRoutes, adminRoutes, scheduleRoutes, tileRoutes].forEach((reg) => reg(router));
+[authRoutes, userRoutes, boardRoutes, cardRoutes, firmwareRoutes, reportRoutes, tokenRoutes, trashRoutes, shortcutRoutes, adminRoutes, scheduleRoutes, tileRoutes, scriptRoutes].forEach((reg) => reg(router));
 registerMcp(router);
 
 // Lixeira: apaga de vez o que passou de 30 dias (ao iniciar e a cada 6 horas).
@@ -108,4 +110,5 @@ const server = createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`TaskField rodando em http://localhost:${PORT}`);
   console.log(`Dados em: ${DATA_DIR}`);
+  watchAddresses(PORT);
 });

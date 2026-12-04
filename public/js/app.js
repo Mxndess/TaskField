@@ -15,6 +15,8 @@ import { renderTrash } from './views/trash.js';
 import { renderArchived } from './views/archived.js';
 import { renderSchedule } from './views/schedule.js';
 import { renderTechnicians, renderClients } from './views/people.js';
+import { openShareDialog } from './views/share.js';
+import { renderScripts } from './views/scripts.js';
 
 export const state = {
   user: null,
@@ -108,12 +110,14 @@ function renderSidebar() {
     link('#/clients', 'pin', 'Clientes'),
     h('div', { class: 'nav-section' }, 'Engenharia'),
     h('a', { class: `nav-link${hash.startsWith('#/firmware') ? ' active' : ''}`, href: '#/firmware' }, icon('chip'), h('span', { class: 'label' }, 'Firmware')),
+    link('#/scripts', 'code', 'Scripts'),
     link('#/calendar', 'calendar', 'Calendário'),
     link('#/reports', 'chart', 'Relatórios'),
     link('#/integrations', 'key', 'Integração com IA'),
     link('#/trash', 'trash', 'Lixeira'),
     state.user.role === 'admin' && [h('div', { class: 'nav-section' }, 'Administração'), link('#/users', 'users', 'Usuários')],
     h('div', { class: 'spacer' }),
+    h('button', { class: 'nav-link small-link', onclick: openShareDialog }, icon('share'), h('span', { class: 'label' }, 'Compartilhar acesso')),
     h('div', { class: 'user-box' },
       avatar(state.user, 'lg'),
       h('a', { class: 'info', href: '#/profile', style: { color: 'inherit', textDecoration: 'none' } },
@@ -166,6 +170,7 @@ async function route() {
     else if (hash === '#/archived') view = await renderArchived();
     else if (hash === '#/firmware') view = await renderFirmwareList();
     else if ((m = hash.match(/^#\/firmware\/(\d+)$/))) view = await renderFirmwareModel(Number(m[1]));
+    else if (hash === '#/scripts') view = await renderScripts();
     else if (hash === '#/users' && state.user.role === 'admin') view = await renderUsers();
     else if (hash === '#/profile') view = await renderProfile();
     else view = { el: h('div', { class: 'page' }, h('h1', null, 'Página não encontrada'), h('p', { class: 'muted' }, h('a', { href: '#/' }, 'Voltar ao início'))) };

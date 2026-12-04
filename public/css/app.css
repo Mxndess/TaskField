@@ -792,3 +792,17 @@ fieldset.readonly { border: 0; margin: 0; padding: 0; min-width: 0; display: con
   .page-head > .grow { flex-basis: 100%; }
   .sched-toolbar h3 { white-space: nowrap; }
 }
+
+/* Compartilhar acesso */
+.share-row { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.share-url { display: block; font-size: 1rem; color: var(--ice); margin: 2px 0; word-break: break-all; user-select: all; }
+.share-tip { display: flex; align-items: center; gap: 8px; }
+.share-tip .icon { width: 16px; height: 16px; flex: none; }
+
+/* ---------- Scripts de equipamento ---------- */
+.scripts-table .file-chip { min-width: 220px; max-width: 340px; }
+.scripts-table .file-chip.empty { min-height: 44px; }
+.script-notes { max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.check-list { display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: rgba(10,15,18, .4); }
+.check-list .check { gap: 8px; }
+.script-preview { margin: 0; max-height: 60vh; overflow: auto; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-sm); background: rgba(10,15,18, .6); font-family: var(--mono); font-size: .82rem; line-height: 1.55; color: var(--ice); white-space: pre; tab-size: 4; }

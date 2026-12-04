@@ -1,15 +1,16 @@
-// Lixeira: tarefas, quadros, modelos e versões de firmware excluídos ficam restauráveis por 30 dias.
+// Lixeira: tarefas, quadros, modelos, versões de firmware e scripts excluídos ficam restauráveis por 30 dias.
 // Restaurar: qualquer pessoa com permissão de edição. Excluir definitivamente / esvaziar: só administrador.
 import { db, tx, logActivity, TRASH_DAYS } from '../db.js';
 import { fail, intId } from '../http.js';
 import { requireAdmin } from '../auth.js';
-import { hardDeleteBoard, hardDeleteCard, hardDeleteModel, hardDeleteVersion } from '../purge.js';
+import { hardDeleteBoard, hardDeleteCard, hardDeleteModel, hardDeleteVersion, hardDeleteScript } from '../purge.js';
 
 const TYPES = {
   board: { table: 'boards', hard: hardDeleteBoard, label: 'Quadro' },
   card: { table: 'cards', hard: hardDeleteCard, label: 'Tarefa' },
   model: { table: 'equipment_models', hard: hardDeleteModel, label: 'Modelo de firmware' },
   version: { table: 'firmware_versions', hard: hardDeleteVersion, label: 'Versão de firmware' },
+  script: { table: 'equipment_scripts', hard: hardDeleteScript, label: 'Script de equipamento' },
 };
 
 const purgeAt = `datetime(t.deleted_at, '+${TRASH_DAYS} days')`;
@@ -29,6 +30,9 @@ function listTrash() {
         FROM equipment_models t LEFT JOIN users u ON u.id = t.deleted_by WHERE t.deleted_at IS NOT NULL`),
     ...q(`SELECT 'version' AS type, t.id, m.name || ' ' || t.version AS label, m.name AS context, t.deleted_at, ${purgeAt} AS purge_at, u.name AS deleted_by_name, 0 AS children
         FROM firmware_versions t JOIN equipment_models m ON m.id = t.model_id LEFT JOIN users u ON u.id = t.deleted_by
+        WHERE t.deleted_at IS NOT NULL AND m.deleted_at IS NULL`),
+    ...q(`SELECT 'script' AS type, t.id, m.name || ' · ' || t.name AS label, m.name AS context, t.deleted_at, ${purgeAt} AS purge_at, u.name AS deleted_by_name, 0 AS children
+        FROM equipment_scripts t JOIN equipment_models m ON m.id = t.model_id LEFT JOIN users u ON u.id = t.deleted_by
         WHERE t.deleted_at IS NOT NULL AND m.deleted_at IS NULL`),
   ].sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
 }
@@ -60,9 +64,9 @@ export default function register(r) {
         const board = db.prepare('SELECT deleted_at FROM boards WHERE id = ?').get(row.board_id);
         if (board?.deleted_at) fail(400, 'O quadro desta tarefa também está na lixeira. Restaure o quadro primeiro.');
       }
-      if (params.type === 'version') {
+      if (params.type === 'version' || params.type === 'script') {
         const model = db.prepare('SELECT deleted_at FROM equipment_models WHERE id = ?').get(row.model_id);
-        if (model?.deleted_at) fail(400, 'O modelo desta versão também está na lixeira. Restaure o modelo primeiro.');
+        if (model?.deleted_at) fail(400, `O modelo ${params.type === 'script' ? 'deste script' : 'desta versão'} também está na lixeira. Restaure o modelo primeiro.`);
       }
       db.prepare(`UPDATE ${T.table} SET deleted_at = NULL, deleted_by = NULL WHERE id = ?`).run(row.id);
       if (params.type === 'card') logActivity({ boardId: row.board_id, cardId: row.id, userId: user.id, action: 'card.restored', detail: row.title });

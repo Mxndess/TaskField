@@ -37,8 +37,17 @@ export function hardDeleteVersion(id) {
   removeFiles(files);
 }
 
+const filesOfScripts = (where, ...args) =>
+  db.prepare(`SELECT file_stored FROM equipment_scripts WHERE ${where}`).all(...args).map((r) => r.file_stored);
+
+export function hardDeleteScript(id) {
+  const files = filesOfScripts('id = ?', id);
+  db.prepare('DELETE FROM equipment_scripts WHERE id = ?').run(id);
+  removeFiles(files);
+}
+
 export function hardDeleteModel(id) {
-  const files = filesOfVersions('model_id = ?', id);
+  const files = [...filesOfVersions('model_id = ?', id), ...filesOfScripts('model_id = ?', id)];
   db.prepare('DELETE FROM equipment_models WHERE id = ?').run(id);
   removeFiles(files);
 }

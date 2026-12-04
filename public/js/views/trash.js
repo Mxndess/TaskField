@@ -8,6 +8,7 @@ const TYPES = {
   card: { icon: 'tasks', label: 'Tarefa' },
   model: { icon: 'chip', label: 'Modelo de firmware' },
   version: { icon: 'archive', label: 'Versão de firmware' },
+  script: { icon: 'code', label: 'Script de equipamento' },
 };
 
 function daysLeft(purgeAt) {
@@ -60,8 +61,9 @@ export async function renderTrash() {
 
   async function destroy(it) {
     const what = it.type === 'board' ? ' e todas as tarefas, comentários e anexos dele'
-      : it.type === 'model' ? ', todas as versões, arquivos (.zip e binários) e o histórico de atualizações'
-        : it.type === 'version' ? ' e os arquivos (.zip e binário)' : ', com comentários, checklist e anexos';
+      : it.type === 'model' ? ', todas as versões, scripts, arquivos (.zip e binários) e o histórico de atualizações'
+        : it.type === 'version' ? ' e os arquivos (.zip e binário)'
+          : it.type === 'script' ? ' e o arquivo do script' : ', com comentários, checklist e anexos';
     if (!(await confirmDialog(`Excluir de vez "${it.label}"${what}? Não será possível recuperar.`, { okText: 'Excluir de vez' }))) return;
     try { await api.del(`/api/trash/${it.type}/${it.id}`); toast('Excluído definitivamente.'); load(); } catch (e) { toastError(e); }
   }
