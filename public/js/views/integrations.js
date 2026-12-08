@@ -72,10 +72,10 @@ export async function renderIntegrations() {
         codeBlock(`claude mcp add --transport http taskfield ${mcpUrl} --header "Authorization: Bearer ${tk}"`)),
       h('div', null,
         h('div', { class: 'section-title' }, '2. Claude Desktop'),
-        h('p', { class: 'muted small', style: { marginBottom: '8px' } }, 'Em Configurações → Desenvolvedor → Editar configuração (claude_desktop_config.json). Requer Node.js instalado:'),
+        h('p', { class: 'muted small', style: { marginBottom: '8px' } }, 'Em Configurações → Desenvolvedor → Editar configuração (claude_desktop_config.json), cole o bloco abaixo e reinicie o Claude Desktop (feche pela bandeja do Windows). Requer Node.js instalado no computador:'),
         codeBlock(JSON.stringify({
           mcpServers: {
-            taskfield: { command: 'npx', args: ['-y', 'mcp-remote', mcpUrl, '--header', 'Authorization:${AUTH}'], env: { AUTH: `Bearer ${tk}` } },
+            taskfield: { command: 'npx', args: ['-y', 'mcp-remote', mcpUrl, '--header', 'Authorization:${AUTH}', ...(mcpUrl.startsWith('http:') && !/\/\/(localhost|127\.0\.0\.1)[:/]/.test(mcpUrl) ? ['--allow-http'] : [])], env: { AUTH: `Bearer ${tk}` } },
           },
         }, null, 2))),
       h('div', null,
