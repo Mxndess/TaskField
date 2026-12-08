@@ -420,6 +420,29 @@ CREATE TABLE IF NOT EXISTS script_clients (
 CREATE INDEX IF NOT EXISTS idx_script_clients_client ON script_clients(client_id);
 `);
 
+// 8) Configurações do sistema guardadas no banco (ex.: chave do Google Maps). Vão junto no backup e na migração.
+db.exec(`
+CREATE TABLE IF NOT EXISTS app_settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
+
+export function getSetting(key, fallback = null) {
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key);
+  if (!row) return fallback;
+  try { return JSON.parse(row.value); } catch { return fallback; }
+}
+
+export function setSetting(key, value, userId = null) {
+  if (value === null || value === undefined) { db.prepare('DELETE FROM app_settings WHERE key = ?').run(key); return; }
+  db.prepare(`INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES (?,?,?,datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+    .run(key, JSON.stringify(value), userId);
+}
+
 export const TRASH_DAYS = 30;
 
 /** Executa fn dentro de uma transação. */

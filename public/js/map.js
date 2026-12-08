@@ -21,15 +21,73 @@ export function loadLeaflet() {
 
 const BRAZIL = [-15.8, -47.9];
 
+let geoConfigPromise = null;
+
+/** O que o servidor libera do Google Maps ({ google: { autocomplete, tiles } }). Lido uma vez por sessão. */
+export function geoConfig() {
+  if (!geoConfigPromise) geoConfigPromise = api.get('/api/geo/config').catch(() => ({ google: {} }));
+  return geoConfigPromise;
+}
+
+/** Depois de salvar a chave na tela de admin, relê a configuração. */
+export function resetGeoConfig() { geoConfigPromise = null; }
+
+const OSM_ATTRIB = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+const osmLayer = (L) => L.tileLayer('/api/tiles/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM_ATTRIB });
+
+/** Camada do Google: logo + direitos autorais da área visível. Se as imagens falharem, troca para o OpenStreetMap. */
+function addGoogleLayer(L, map) {
+  const layer = L.tileLayer('/api/tiles/g/{z}/{x}/{y}', { maxZoom: 21, maxNativeZoom: 21, attribution: 'Google' }).addTo(map);
+  const Logo = L.Control.extend({
+    options: { position: 'bottomleft' },
+    onAdd: () => h('img', { src: '/vendor/google/google_logo.png', alt: 'Google', class: 'google-logo' }),
+  });
+  const logo = new Logo().addTo(map);
+  let timer = null;
+  let lastCopy = 'Google';
+  const refreshCopyright = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const b = map.getBounds();
+      const qs = new URLSearchParams({ zoom: map.getZoom(), north: Math.min(90, b.getNorth()), south: Math.max(-90, b.getSouth()), east: Math.min(180, b.getEast()), west: Math.max(-180, b.getWest()) });
+      try {
+        const { copyright } = await api.get('/api/tiles/g/viewport?' + qs);
+        const text = copyright ? `Dados do mapa © ${copyright}` : 'Google';
+        map.attributionControl.removeAttribution(lastCopy);
+        map.attributionControl.addAttribution(text);
+        lastCopy = text;
+      } catch { /* mantém o texto anterior */ }
+    }, 400);
+  };
+  map.attributionControl.removeAttribution('Google');
+  map.attributionControl.addAttribution(lastCopy);
+  map.on('moveend', refreshCopyright);
+  refreshCopyright();
+  let errors = 0;
+  let loaded = 0;
+  layer.on('tileload', () => { loaded++; });
+  layer.on('tileerror', () => {
+    errors++;
+    if (errors >= 3 && loaded === 0) {
+      // Google indisponível (chave, cota, internet): volta para o mapa gratuito.
+      map.off('moveend', refreshCopyright);
+      map.removeLayer(layer);
+      map.attributionControl.removeAttribution(lastCopy);
+      logo.remove();
+      osmLayer(L).addTo(map);
+    }
+  });
+}
+
 /** Cria um mapa dentro de el. Retorna o objeto Leaflet. */
 export async function createMap(el, { center = BRAZIL, zoom = 4 } = {}) {
   const L = await loadLeaflet();
+  const { google = {} } = await geoConfig();
   const map = L.map(el, { center, zoom, scrollWheelZoom: true, attributionControl: true });
-  // As imagens vêm do próprio planner (/api/tiles), que busca no OpenStreetMap e guarda em cache.
-  L.tileLayer('/api/tiles/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-  }).addTo(map);
+  map.attributionControl.setPrefix(false);
+  // As imagens vêm do próprio planner: do Google (se a chave estiver configurada) ou do OpenStreetMap, com cache.
+  if (google.tiles) addGoogleLayer(L, map);
+  else osmLayer(L).addTo(map);
   // O contêiner pode ter acabado de aparecer (modal/aba): recalcula o tamanho.
   setTimeout(() => map.invalidateSize(), 60);
   return map;
@@ -80,8 +138,47 @@ export function addressField({ address = '', lat = null, lng = null, label = 'En
   let draft = null;
 
   const input = h('input', { class: 'input grow', value: address, placeholder: 'Rua, número, cidade - UF  (ou o CEP)', autocomplete: 'off',
-    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } },
-    oninput: () => { results.classList.add('hidden'); } });
+    onkeydown: (e) => {
+      if (e.key === 'Escape' && !results.classList.contains('hidden')) { e.preventDefault(); e.stopPropagation(); results.classList.add('hidden'); }
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(suggestTimer); search(); }
+    },
+    oninput: () => { results.classList.add('hidden'); suggestSoon(); } });
+
+  // Sugestões do Google enquanto digita (se liberado pelo admin). O "Localizar" continua funcionando igual.
+  let suggestTimer = null;
+  let suggestSeq = 0;
+  let session = null;
+  const newSession = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  function suggestSoon() {
+    clearTimeout(suggestTimer);
+    const q = input.value.trim();
+    if (q.length < 4 || /^\d{5}-?\d{3}$/.test(q)) return;
+    suggestTimer = setTimeout(async () => {
+      const { google = {} } = await geoConfig();
+      if (!google.autocomplete) return;
+      const seq = ++suggestSeq;
+      session ||= newSession();
+      try {
+        const { suggestions } = await api.get(`/api/geo/autocomplete?q=${encodeURIComponent(q)}&session=${session}`);
+        if (seq !== suggestSeq || input.value.trim() !== q || !suggestions.length) return;
+        fill(results, suggestions.map((sg) => h('button', { type: 'button', onclick: () => pickSuggestion(sg) },
+          h('span', null, h('b', null, sg.main), sg.secondary && h('span', { class: 'faint' }, ' · ' + sg.secondary)))),
+        h('div', { class: 'addr-powered faint' }, 'sugestões do Google'));
+        results.classList.remove('hidden');
+      } catch { /* sem sugestões: o "Localizar" continua disponível */ }
+    }, 350);
+  }
+
+  async function pickSuggestion(sg) {
+    results.classList.add('hidden');
+    suggestSeq++;
+    try {
+      const { result: r } = await api.get(`/api/geo/place?id=${encodeURIComponent(sg.place_id)}&session=${session || ''}`);
+      session = null; // a sessão termina na escolha
+      input.value = r.label || sg.label;
+      choose(r);
+    } catch (e) { toastError(e); }
+  }
   const btn = h('button', { type: 'button', class: 'btn ghost sm', onclick: () => search() }, icon('search'), 'Localizar');
   const results = h('div', { class: 'addr-results hidden' });
   const status = h('small', { class: 'faint addr-status' });
@@ -201,6 +298,19 @@ export function addressField({ address = '', lat = null, lng = null, label = 'En
     area: { label: 'aproximado: bairro ou cidade', cls: 'red' },
   };
 
+  /** Usa um resultado (da busca ou da sugestão) como o ponto do endereço. */
+  function choose(r) {
+    if (editing) cancelEdit();
+    point = { lat: r.lat, lng: r.lng };
+    reference = point;
+    referenceLabel = r.label.split(',').slice(0, 3).join(',');
+    approx = r.precision !== 'exact';
+    manual = false;
+    renderStatus();
+    showMap();
+    onChange?.();
+  }
+
   async function search() {
     const q = input.value.trim();
     if (q.length < 3) { toastError(new Error('Digite o endereço ou o CEP primeiro.')); return; }
@@ -216,17 +326,8 @@ export function addressField({ address = '', lat = null, lng = null, label = 'En
           h('div', { class: 'faint' }, 'Tente só "rua, número, cidade", ou o CEP. Em último caso, marque o ponto no mapa (vai pedir confirmação).'),
           canChange() && h('button', { type: 'button', class: 'btn ghost sm', style: { marginTop: '8px' }, onclick: () => { results.classList.add('hidden'); startEdit(); } }, icon('pin'), 'Marcar no mapa')));
       } else {
-        fill(results, list.map((r) => h('button', { type: 'button', onclick: () => {
-          results.classList.add('hidden');
-          point = { lat: r.lat, lng: r.lng };
-          reference = point;
-          referenceLabel = r.label.split(',').slice(0, 3).join(',');
-          approx = r.precision !== 'exact';
-          manual = false;
-          renderStatus();
-          showMap();
-          onChange?.();
-        } }, h('span', null, r.label), h('span', { class: 'badge ' + (PRECISION[r.precision]?.cls || '') }, PRECISION[r.precision]?.label || ''))));
+        fill(results, list.map((r) => h('button', { type: 'button', onclick: () => { results.classList.add('hidden'); choose(r); } },
+          h('span', null, r.label), h('span', { class: 'badge ' + (PRECISION[r.precision]?.cls || '') }, PRECISION[r.precision]?.label || ''))));
       }
       results.classList.remove('hidden');
     } catch (e) { toastError(e); } finally { btn.disabled = false; btn.lastChild.textContent = old; }

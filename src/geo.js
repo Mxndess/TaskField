@@ -4,7 +4,9 @@
 //  - ViaCEP: CEP -> rua, bairro e cidade
 //  - OSRM (servidor público de demonstração): distância por estrada
 // Se o OSRM falhar, usa a distância em linha reta (marcada como "straight").
+// Com a chave do Google Maps configurada (src/google.js), Geocoding e Routes do Google são usados primeiro.
 import { HttpError } from './http.js';
+import { enabled, googleGeocode, googleMatrix, warnOnce } from './google.js';
 
 const UA = 'TaskField/1.0 (+https://github.com/Mxndess/taskfield)';
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
@@ -108,6 +110,15 @@ function variants(q) {
 export async function geocode(q) {
   const key = q.trim().toLowerCase();
   if (geoCache.has(key)) return geoCache.get(key);
+  // Google primeiro (quando configurado); se falhar ou não achar nada, segue com os serviços gratuitos.
+  if (enabled('geocode')) {
+    const g = await googleGeocode(q).catch((e) => warnOnce('geocode', e));
+    if (g?.length) {
+      if (geoCache.size > 500) geoCache.clear();
+      geoCache.set(key, g);
+      return g;
+    }
+  }
   const tries = [];
   let areaFallback = [];
   const cep = CEP_RE.exec(q);
@@ -166,6 +177,10 @@ const round1 = (n) => Math.round(n * 10) / 10;
  */
 export async function distancesFrom(origin, dests, direction = 'from') {
   if (!dests.length) return [];
+  if (enabled('routes')) {
+    const g = await googleMatrix(origin, dests, direction).catch((e) => warnOnce('routes', e));
+    if (g) return g.map((r, i) => r || { km: round1(straightKm(origin, dests[i])), source: 'straight' });
+  }
   const fallback = () => dests.map((d) => ({ km: round1(straightKm(origin, d)), source: 'straight' }));
   const coords = [origin, ...dests].map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
   try {

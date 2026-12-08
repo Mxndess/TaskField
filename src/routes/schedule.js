@@ -4,6 +4,7 @@ import { db, tx } from '../db.js';
 import { fail, intId, readJson, str, dateOrNull, HttpError } from '../http.js';
 import { requireAdminOrOwner } from '../auth.js';
 import { geocode, distance, distancesFrom, straightKm, hasCoords } from '../geo.js';
+import { enabled as googleOn, googleAutocomplete, googlePlace, warnOnce } from '../google.js';
 import { buildXlsx, XLSX_MIME } from '../xlsx.js';
 
 export const APPT_STATUSES = ['scheduled', 'confirmed', 'done', 'canceled'];
@@ -411,6 +412,21 @@ export default function register(r) {
     return { results: await geocode(q) };
   });
 
+  // O que o navegador pode usar do Google (nunca a chave).
+  r.get('/api/geo/config', () => ({ google: { autocomplete: googleOn('autocomplete'), tiles: googleOn('tiles') } }));
+
+  // Sugestões do Google enquanto digita. session agrupa as buscas e a escolha final numa só cobrança.
+  r.get('/api/geo/autocomplete', async ({ query }) => {
+    const q = text(query.get('q'), 200);
+    if (!googleOn('autocomplete') || q.length < 3) return { suggestions: [] };
+    try { return { suggestions: await googleAutocomplete(q, query.get('session')) }; } catch (e) { warnOnce('autocomplete', e); return { suggestions: [], error: e.message }; }
+  });
+
+  r.get('/api/geo/place', async ({ query }) => {
+    if (!googleOn('autocomplete')) fail(400, 'Sugestões do Google desligadas.');
+    try { return { result: await googlePlace(query.get('id'), query.get('session')) }; } catch (e) { fail(502, `Google Maps: ${e.message}`); }
+  });
+
   r.get('/api/geo/distance', async ({ query }) => {
     const a = parsePoint(query.get('from'), 'origem');
     const b = parsePoint(query.get('to'), 'destino');
@@ -621,13 +637,13 @@ export default function register(r) {
     const road = await distancesFrom(point, near.map(({ t }) => ({ lat: t.lat, lng: t.lng })), 'to'); // do técnico até o local
     const dayAppts = date ? db.prepare(`${APPT_SELECT} WHERE a.date = ? AND a.status <> 'canceled' AND a.id <> ? AND a.technician_id IS NOT NULL`).all(date, exclude) : [];
 
-    const describe = (t, km, source) => {
+    const describe = (t, km, source, minutes = null) => {
       const busy = dayAppts.filter((a) => a.technician_id === t.id).map((a) => ({
         id: a.id, start_time: a.start_time, end_time: a.end_time, client_name: a.client_name, conflict: overlaps(slot, a),
       }));
       return {
         id: t.id, name: t.name, kind: t.kind, phone: t.phone, address: t.address, lat: t.lat, lng: t.lng, services: t.services,
-        price_per_km: t.price_per_km, km, source,
+        price_per_km: t.price_per_km, km, source, minutes,
         ...(() => {
           const prices = pricesOf(t);
           const missing = wanted.filter((w) => !prices[w.key]).map((w) => serviceName(w.key));
@@ -645,7 +661,7 @@ export default function register(r) {
       };
     };
     const list = [
-      ...near.map(({ t }, i) => describe(t, road[i].km, road[i].source)),
+      ...near.map(({ t }, i) => describe(t, road[i].km, road[i].source, road[i].minutes ?? null)),
       ...located.slice(12).map(({ t, straight }) => describe(t, Math.round(straight * 10) / 10, 'straight')),
     ].sort((a, b) => (a.blocked.length > 0) - (b.blocked.length > 0) || a.km - b.km);
     const noLocation = techs.filter((t) => !hasCoords(t)).map((t) => describe(t, null, null));

@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { h, icon, avatar, formModal, openMenu, confirmDialog, toast, toastError, fill, fmtRelative, fmtDate, ROLE_LABELS, ROLE_BADGE } from '../dom.js';
 import { state, loadUsers } from '../app.js';
+import { resetGeoConfig } from '../map.js';
 
 export async function renderUsers() {
   await loadUsers();
@@ -88,6 +89,68 @@ export async function renderUsers() {
     fill(updBody, h('p', { class: 'form-error' }, 'O servidor não voltou em 1 minuto. Veja o arquivo servidor.log no computador do servidor.'));
   }
 
+  // ---------- Google Maps ----------
+  const GFEATURES = [
+    ['geocode', 'Busca de endereço', 'Geocoding API', 'botão "Localizar"'],
+    ['autocomplete', 'Sugestões enquanto digita', 'Places API (New)', 'lista de endereços ao digitar'],
+    ['routes', 'Distância e tempo de viagem', 'Routes API', 'km por estrada e minutos de carro'],
+    ['tiles', 'Mapa do Google', 'Map Tiles API', 'desenho do mapa'],
+  ];
+  const gBody = h('div', { class: 'panel-body' }, h('div', { class: 'spinner' }));
+  const gPanel = h('div', { class: 'panel', style: { marginTop: '20px' } },
+    h('div', { class: 'panel-head' }, icon('pin'), h('h3', { class: 'grow' }, 'Google Maps')), gBody);
+  let gTest = null;
+
+  function renderGoogle(st) {
+    const line = (label, value) => h('div', { class: 'kv' }, h('span', { class: 'faint' }, label), h('span', null, value));
+    const keyInput = h('input', { class: 'input grow', type: 'password', autocomplete: 'off', placeholder: st.configured ? 'Colar uma chave nova para trocar' : 'Cole aqui a chave (AIza…)' });
+    const save = async () => {
+      if (!keyInput.value.trim()) { toastError(new Error('Cole a chave primeiro.')); return; }
+      try { const r = await api.patch('/api/admin/google', { key: keyInput.value.trim() }); gTest = null; resetGeoConfig(); toast('Chave salva. Testando…'); renderGoogle(r); runTest(); } catch (e) { toastError(e); }
+    };
+    const remove = async () => {
+      if (!(await confirmDialog('Remover a chave do Google Maps? O Planner volta a usar só o OpenStreetMap (gratuito).', { okText: 'Remover' }))) return;
+      try { const r = await api.patch('/api/admin/google', { key: '' }); gTest = null; resetGeoConfig(); toast('Chave removida.'); renderGoogle(r); } catch (e) { toastError(e); }
+    };
+    const toggle = async (name, on) => {
+      try { const r = await api.patch('/api/admin/google', { features: { [name]: on } }); resetGeoConfig(); renderGoogle(r); } catch (e) { toastError(e); }
+    };
+    fill(gBody, h('div', { class: 'stack', style: { gap: '10px' } },
+      line('Situação', st.configured
+        ? h('span', null, h('span', { class: 'badge green' }, 'Configurado'), ' ', h('span', { class: 'mono small' }, st.key_hint))
+        : h('span', { class: 'badge' }, 'Sem chave: usando OpenStreetMap (gratuito)')),
+      h('div', { class: 'row' }, keyInput, h('button', { class: 'btn sm', onclick: save }, icon('check'), 'Salvar chave'),
+        st.configured && h('button', { class: 'btn ghost sm', onclick: () => runTest() }, icon('search'), 'Testar'),
+        st.configured && h('button', { class: 'btn ghost sm danger', onclick: remove }, 'Remover')),
+      st.configured && h('div', { class: 'g-features' }, GFEATURES.map(([name, label, apiName, what]) => {
+        const t = gTest?.[name];
+        return h('label', { class: 'g-feature' },
+          h('input', { type: 'checkbox', checked: st.features[name], onchange: (e) => toggle(name, e.target.checked) }),
+          h('div', { class: 'grow' },
+            h('div', null, h('b', null, label), h('span', { class: 'faint small' }, ` · ${what}`)),
+            h('div', { class: 'small faint' }, apiName),
+            t && (t.ok ? h('div', { class: 'small', style: { color: 'var(--green, #3ecf8e)' } }, icon('check'), ' Funcionando')
+              : h('div', { class: 'small warn-text' }, icon('alert'), ` ${t.error}`))),
+          t === 'testing' && h('div', { class: 'spinner sm' }));
+      })),
+      h('p', { class: 'faint small' }, st.configured
+        ? 'Desmarcado ou com erro, aquele recurso usa o OpenStreetMap. A chave fica só no servidor; o navegador nunca a recebe. No Google Cloud, deixe a chave restrita a estas 4 APIs e defina um alerta de orçamento.'
+        : 'Com a chave, o Planner acha endereços com mais precisão, sugere endereços enquanto você digita, calcula km e tempo de carro pelo Google e mostra o mapa do Google. No Google Cloud, ative Geocoding API, Places API (New), Routes API e Map Tiles API.')));
+  }
+
+  async function loadGoogle() {
+    try { renderGoogle(await api.get('/api/admin/google')); } catch (e) { fill(gBody, h('p', { class: 'form-error' }, e.message)); }
+  }
+
+  async function runTest() {
+    let st;
+    try { st = await api.get('/api/admin/google'); } catch (e) { toastError(e); return; }
+    gTest = Object.fromEntries(GFEATURES.map(([n]) => [n, 'testing']));
+    renderGoogle(st);
+    try { gTest = await api.post('/api/admin/google/test'); } catch (e) { gTest = null; toastError(e); }
+    renderGoogle(st);
+  }
+
   const el = h('div', { class: 'page', style: { maxWidth: '980px' } },
     h('div', { class: 'page-head' },
       h('div', { class: 'grow' },
@@ -98,6 +161,7 @@ export async function renderUsers() {
       h('table', { class: 'table' },
         h('thead', null, h('tr', null, h('th', null, 'Nome'), h('th', { class: 'hide-sm' }, 'E-mail'), h('th', null, 'Perfil'), h('th', null, 'Status'), h('th', null, ''))),
         tbody)),
+    gPanel,
     backupPanel,
     updPanel);
 
@@ -158,6 +222,7 @@ export async function renderUsers() {
   }
 
   render();
+  loadGoogle();
   loadBackup();
   loadUpdate(false);
   return { el };

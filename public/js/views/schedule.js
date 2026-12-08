@@ -63,6 +63,7 @@ const statusBadge = (s) => h('span', { class: `badge ${STATUS[s]?.cls || ''}` },
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 export const fmtMoney = (v) => (v == null || v === '' ? '—' : money.format(Number(v)));
 const fmtKm = (km, source) => (km == null ? '—' : `${String(km).replace('.', ',')} km${source === 'straight' ? ' (linha reta)' : source === 'manual' ? ' (manual)' : ''}`);
+const fmtMin = (m) => (m == null ? null : m < 60 ? `~${m} min de carro` : `~${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')} de carro`);
 const timeRange = (a) => (a.start_time ? `${a.start_time}${a.end_time ? `–${a.end_time}` : ''}` : 'Dia todo');
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -124,7 +125,7 @@ export async function candidatesPanel({ lat, lng, date, start, end, exclude, rou
     h('span', { class: 'cand-rank' }, i + 1),
     h('div', { class: 'grow' },
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, h('b', null, c.name), h('span', { class: `badge ${KIND[c.kind]?.cls || ''}` }, KIND[c.kind]?.label)),
-      h('div', { class: 'small muted' }, [fmtKm(c.km, c.source), c.kind === 'own' && !c.price_per_km ? 'sem custo por km' : `${fmtMoney(c.price_per_km)}/km`, c.phone].filter(Boolean).join(' · ')),
+      h('div', { class: 'small muted' }, [fmtKm(c.km, c.source), fmtMin(c.minutes), c.kind === 'own' && !c.price_per_km ? 'sem custo por km' : `${fmtMoney(c.price_per_km)}/km`, c.phone].filter(Boolean).join(' · ')),
       c.blocked?.length > 0 && h('div', { class: 'small warn-text' }, icon('lock'), ` Indisponível: ${c.blocked.join('; ')}`),
       c.kind !== 'own' && c.missing_services?.length > 0 && c.service_cost != null && h('div', { class: 'small warn-text' }, icon('alert'), ` Sem preço na tabela: ${c.missing_services.join(', ')}`),
       c.busy.length > 0 && h('div', { class: `small ${c.conflict ? 'warn-text' : 'faint'}` },
@@ -214,7 +215,8 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
     .map((t) => [t.id, `${t.name} · ${t.kind === 'own' ? 'próprio' : fmtMoney(t.price_per_km) + '/km'}${t.lat == null ? ' · sem local' : ''}`])];
   const tech = sel(techOpts(), cur.technician_id, { onchange: () => onTechChange() });
   const ppk = inp(cur.price_per_km ?? '', { type: 'number', min: '0', step: '0.01', oninput: () => updateEstimate() });
-  const dist = inp(cur.distance_km ?? '', { type: 'number', min: '0', step: '0.1', oninput: () => { distDirty = true; distSource = 'manual'; updateEstimate(); } });
+  const dist = inp(cur.distance_km ?? '', { type: 'number', min: '0', step: '0.1', oninput: () => { distDirty = true; distSource = 'manual'; distMinutes = null; updateEstimate(); } });
+  let distMinutes = null;
   let distDirty = false;
   let distSource = cur.distance_source || null;
   const roundTrip = h('input', { type: 'checkbox', checked: cur.round_trip !== 0, onchange: () => updateEstimate() });
@@ -311,7 +313,7 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
         `${TYPES[l.key.value] || l.key.value}${l.unit.value === 'vehicle' ? ` × ${lineQty(l)}` : ' (por visita)'}`), h('span', null, fmtMoney(lineCost(l))))),
       h('div', { class: 'row' }, h('span', { class: 'grow muted' }, `Deslocamento (${dist.value === '' ? '?' : String(dist.value).replace('.', ',')} km${roundTrip.checked ? ' × 2' : ''})`), h('span', null, fmtMoney(travel))));
     distInfo.textContent = dist.value === '' ? 'Calculada automaticamente quando técnico e local estão localizados.'
-      : distSource === 'road' ? 'Por estrada, do endereço base do técnico até o local (só ida).'
+      : distSource === 'road' ? `Por estrada, do endereço base do técnico até o local (só ida)${distMinutes != null ? ` · ${fmtMin(distMinutes)}` : ''}.`
         : distSource === 'straight' ? 'Em linha reta (o serviço de rotas não respondeu).' : 'Informada manualmente.';
     const p2 = addr.get();
     const url = routeLink(t?.lat != null ? t : null, p2.lat != null ? p2 : null);
@@ -321,10 +323,10 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
   async function refreshDistance() {
     const t = techs.find((x) => String(x.id) === tech.value);
     const p = addr.get();
-    if (!t || t.lat == null || p.lat == null) { dist.value = ''; distSource = null; distDirty = false; updateEstimate(); return; }
+    if (!t || t.lat == null || p.lat == null) { dist.value = ''; distSource = null; distMinutes = null; distDirty = false; updateEstimate(); return; }
     try {
       const r = await api.get(`/api/geo/distance?from=${t.lat},${t.lng}&to=${p.lat},${p.lng}`);
-      dist.value = r.km; distSource = r.source; distDirty = false;
+      dist.value = r.km; distSource = r.source; distDirty = false; distMinutes = r.minutes ?? null;
     } catch { /* o servidor recalcula ao salvar */ }
     updateEstimate();
   }
@@ -359,7 +361,7 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
         tech.value = String(c.id);
         ppk.value = c.price_per_km;
         lines.forEach(priceLine);
-        dist.value = c.km; distSource = c.source; distDirty = false;
+        dist.value = c.km; distSource = c.source; distDirty = false; distMinutes = c.minutes ?? null;
         updateEstimate();
         toast(`${c.name} escolhido.${c.conflict ? ' Atenção: conflito de horário.' : ''}`, c.conflict ? 'error' : 'ok');
         suggest();

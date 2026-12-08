@@ -1,10 +1,29 @@
 // Administração do sistema: status e execução manual do backup.
-import { fail } from '../http.js';
+import { fail, readJson } from '../http.js';
 import { requireAdmin } from '../auth.js';
 import { backupStatus, runBackup } from '../backup.js';
 import { updateStatus, applyUpdate } from '../update.js';
+import { googleStatus, saveGoogle, testGoogle } from '../google.js';
 
 export default function register(r) {
+  // ---------- Google Maps (a chave nunca volta para o navegador, só um trecho mascarado) ----------
+  r.get('/api/admin/google', ({ user }) => {
+    requireAdmin(user);
+    return googleStatus();
+  });
+
+  r.patch('/api/admin/google', async ({ req, user }) => {
+    requireAdmin(user);
+    const b = await readJson(req);
+    try { return saveGoogle({ key: b.key, features: b.features }, user.id); } catch (e) { fail(400, e.message); }
+  });
+
+  r.post('/api/admin/google/test', async ({ user }) => {
+    requireAdmin(user);
+    if (!googleStatus().configured) fail(400, 'Salve a chave antes de testar.');
+    return testGoogle();
+  });
+
   // ---------- Atualização do sistema (git pull + reinício) ----------
   r.get('/api/admin/update', async ({ user, query }) => {
     requireAdmin(user);
