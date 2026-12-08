@@ -819,3 +819,6 @@ fieldset.readonly { border: 0; margin: 0; padding: 0; min-width: 0; display: con
 .g-feature { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); cursor: pointer; }
 .g-feature input { margin-top: 3px; }
 .spinner.sm { width: 16px; height: 16px; border-width: 2px; }
+
+/* Integração com IA: lista de comandos */
+.ai-tools .ai-group td { background: var(--deep); color: var(--orange); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; padding-top: 14px; }

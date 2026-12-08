@@ -4,17 +4,63 @@ import { h, fill, icon, fmtRelative, openModal, confirmDialog, toast, toastError
 import { state } from '../app.js';
 import { ROLE_LABELS } from '../dom.js';
 
+// Ferramentas do MCP (src/mcp.js e src/mcp-schedule.js): [nome, o que faz, exemplo de pedido]
 const TOOLS = [
-  ['list_boards / get_board', 'Ver quadros, colunas, etiquetas e tarefas'],
-  ['search_tasks / get_task / my_tasks', 'Buscar tarefas por texto, pessoa, status, etiqueta ou firmware'],
-  ['create_task / update_task', 'Criar, mover, concluir, atribuir, mudar prazo e prioridade'],
-  ['add_comment / add_checklist_item / set_checklist_item', 'Comentar e trabalhar no checklist'],
-  ['list_firmware_models / get_firmware_model', 'Consultar modelos, versões, versão atual e histórico'],
-  ['create_firmware_model / create_firmware_version / update_firmware_version', 'Cadastrar modelos e versões, marcar a atual'],
-  ['register_firmware_update', 'Registrar atualização feita em campo'],
-  ['link_firmware_to_task / unlink_firmware_from_task', 'Vincular firmware a tarefas'],
-  ['report_summary', 'Resumo de indicadores do período'],
-  ['list_users', 'Pessoas disponíveis para atribuição'],
+  ['Tarefas e quadros', [
+    ['list_boards', 'Lista os quadros com total de tarefas, concluídas e atrasadas', 'Quais quadros existem?'],
+    ['get_board', 'Mostra um quadro: colunas, etiquetas e tarefas', 'Mostra o quadro Suporte'],
+    ['search_tasks', 'Busca tarefas por texto, quadro, responsável, status, etiqueta ou firmware', 'Tarefas atrasadas do Diego'],
+    ['get_task', 'Detalhes de uma tarefa: descrição, checklist, comentários, anexos', 'Abre a tarefa 42'],
+    ['my_tasks', 'Suas tarefas em aberto, por prazo', 'O que eu tenho para fazer?'],
+    ['list_users', 'Pessoas ativas para atribuir tarefas', 'Quem usa o Planner?'],
+    ['create_task', 'Cria tarefa com coluna, prazo, prioridade, responsáveis e etiquetas', 'Cria uma tarefa urgente para o Diego até sexta'],
+    ['update_task', 'Move, conclui, renomeia, muda prazo, prioridade, responsáveis ou etiquetas', 'Move a tarefa 42 para Concluído'],
+    ['add_comment', 'Comenta numa tarefa (em seu nome)', 'Comenta na 42 que o cliente aprovou'],
+    ['add_checklist_item', 'Adiciona item ao checklist', 'Adiciona "testar GPS" no checklist da 42'],
+    ['set_checklist_item', 'Marca ou desmarca item do checklist', 'Marca o item "testar GPS" como feito'],
+  ]],
+  ['Firmware', [
+    ['list_firmware_models', 'Modelos de equipamento com a versão atual', 'Qual a versão atual de cada equipamento?'],
+    ['get_firmware_model', 'Versões de um modelo, notas, tarefas e atualizações em campo', 'Histórico do TX-200'],
+    ['create_firmware_model', 'Cadastra um modelo de equipamento', 'Cadastra o modelo DVR-4'],
+    ['create_firmware_version', 'Cadastra uma versão (arquivo é enviado pela tela)', 'Cria a versão 2.4 do TX-200 em testes'],
+    ['update_firmware_version', 'Muda status, notas, data ou marca como versão atual', 'Marca a 2.4 como estável e atual'],
+    ['register_firmware_update', 'Registra atualização feita em campo', 'Atualizei 12 veículos da Transportadora Horizonte para a 2.4'],
+    ['link_firmware_to_task', 'Vincula uma versão a uma tarefa', 'Liga a versão 2.4 à tarefa 42'],
+    ['unlink_firmware_from_task', 'Remove o vínculo da versão com a tarefa', 'Tira a 2.4 da tarefa 42'],
+  ]],
+  ['Agenda de técnicos', [
+    ['list_appointments', 'Visitas por período, técnico, cliente ou status; também as sem baixa', 'Agenda da semana que vem / visitas sem baixa'],
+    ['get_appointment', 'Detalhes da visita: serviços, valores, distância, pagamento, conflitos', 'Detalhes da visita 10'],
+    ['suggest_technicians', 'Técnicos mais perto e mais baratos para um local, com agenda e folgas do dia', 'Quem atende a Transportadora Horizonte dia 10 às 9h, 3 instalações?'],
+    ['create_appointment', 'Agenda visita; calcula distância e custo; respeita folgas', 'Agenda o Carlos na Transportadora Horizonte dia 10 às 9h, 3 instalações'],
+    ['update_appointment', 'Remarca, troca técnico, confirma, conclui, cancela, custo final, pago', 'Remarca a visita 10 para dia 12 / marca como paga'],
+  ]],
+  ['Técnicos e clientes', [
+    ['list_technicians', 'Técnicos com endereço base, valor por km, preços e próxima visita', 'Quanto o Carlos cobra?'],
+    ['create_technician', 'Cadastra técnico (endereço é localizado no mapa)', 'Cadastra o técnico João, terceirizado, R$ 1,50/km'],
+    ['update_technician', 'Altera dados, endereço, valor por km, tabela de preços ou desativa', 'Muda a retirada da Juliana para R$ 95 por visita'],
+    ['list_clients', 'Clientes com contato, endereço, visitas e última visita', 'Quando foi a última visita na Frota Viva?'],
+    ['create_client', 'Cadastra cliente (endereço é localizado no mapa)', 'Cadastra o cliente Transportes X na Av. Paulista, 1000'],
+    ['update_client', 'Altera dados, endereço ou desativa', 'O contato da Transportadora Horizonte agora é a Maria'],
+    ['list_service_types', 'Tipos de serviço das visitas', 'Quais serviços existem?'],
+  ]],
+  ['Indisponibilidade e fechamento', [
+    ['list_technician_blocks', 'Folgas, férias, atestados e outros serviços dos técnicos', 'Quem está de folga este mês?'],
+    ['add_technician_block', 'Registra folga/férias, também recorrente; avisa visitas a remarcar', 'O Carlos não trabalha às sextas'],
+    ['remove_technician_block', 'Remove uma indisponibilidade', 'Tira a folga do Carlos do dia 11'],
+    ['monthly_closing', 'Fechamento do mês por técnico: km, serviços, deslocamento, pago e a pagar', 'Quanto devo pagar aos técnicos em novembro?'],
+  ]],
+  ['Scripts e endereços', [
+    ['list_scripts', 'Scripts por equipamento e os clientes que usam cada um', 'Qual script a LogiSul usa?'],
+    ['read_script_file', 'Lê o conteúdo de um script em texto (binários não)', 'O que tem no ScriptHorizonte1.2?'],
+    ['create_script', 'Cadastra versão de script (arquivo é enviado pela tela)', 'Cadastra o ScriptHorizonte1.3 do TX-200 para a LogiSul'],
+    ['update_script', 'Renomeia, muda observações ou os clientes do script', 'A Transportadora Horizonte também usa o ScriptHorizonte1.2'],
+    ['find_address', 'Procura endereço no mapa e devolve coordenadas e precisão', 'Onde fica o CEP 13347-000?'],
+  ]],
+  ['Relatórios', [
+    ['report_summary', 'Indicadores do período: por pessoa, por quadro e firmware', 'Resumo dos últimos 30 dias'],
+  ]],
 ];
 
 function codeBlock(text) {
@@ -43,8 +89,17 @@ export async function renderIntegrations() {
       h('div', { class: 'panel-head' }, icon('activity'), h('h3', null, 'Como conectar')),
       howEl),
     h('section', { class: 'panel' },
-      h('div', { class: 'panel-head' }, icon('list'), h('h3', null, 'O que a IA pode fazer')),
-      h('table', { class: 'table compact' }, h('tbody', null, TOOLS.map(([n, d]) => h('tr', null, h('td', { class: 'mono small', style: { color: 'var(--cyan)' } }, n), h('td', { class: 'muted' }, d)))))));
+      h('div', { class: 'panel-head' }, icon('list'), h('h3', { class: 'grow' }, 'O que a IA pode fazer'), h('span', { class: 'badge' }, `${TOOLS.reduce((n, [, l]) => n + l.length, 0)} comandos`)),
+      h('div', { class: 'panel-body', style: { paddingTop: '0' } },
+        h('p', { class: 'muted small', style: { margin: '0 0 10px' } }, 'Peça em português, do seu jeito; os exemplos são só ideias. Nomes de quadros, pessoas, clientes, técnicos e serviços podem ser escritos como você fala. A IA tem as mesmas permissões que você (visualizador só consulta) e pede confirmação antes de agendar, remarcar, cancelar ou marcar como pago.')),
+      h('div', { style: { overflowX: 'auto' } }, h('table', { class: 'table compact ai-tools' },
+        h('thead', null, h('tr', null, h('th', null, 'Comando'), h('th', null, 'O que faz'), h('th', { class: 'hide-sm' }, 'Exemplo de pedido'))),
+        TOOLS.map(([group, list]) => h('tbody', null,
+          h('tr', { class: 'ai-group' }, h('td', { colspan: 3 }, group)),
+          list.map(([n, d, ex]) => h('tr', null,
+            h('td', { class: 'mono small', style: { color: 'var(--cyan)', whiteSpace: 'nowrap' } }, n),
+            h('td', { class: 'muted' }, d),
+            h('td', { class: 'small hide-sm' }, h('i', null, `"${ex}"`))))))))));
 
   async function loadTokens() {
     const { tokens } = await api.get('/api/tokens');
