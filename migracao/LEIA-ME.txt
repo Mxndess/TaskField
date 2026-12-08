@@ -1,0 +1,35 @@
+TASKFIELD - MUDAR O SERVIDOR DE COMPUTADOR
+==================================================
+
+NO COMPUTADOR ANTIGO
+  1. Avise as pessoas: o Planner fica fora do ar até terminar.
+  2. Dois cliques em: migracao\1-exportar.cmd
+     - desliga o servidor, confere o banco e gera um .zip na área de trabalho
+     - anote o resumo que aparece (usuários, tarefas, scripts...)
+     - depois disso o Planner deste computador NÃO liga mais (para não dividir os dados)
+
+NO COMPUTADOR NOVO (Windows, mesma rede do escritório)
+  1. Instale o Node.js LTS (https://nodejs.org) e o Tailscale.
+  2. Copie o .zip para lá e extraia (botão direito > Extrair tudo).
+  3. Na pasta extraída: taskfield\migracao\2-importar.cmd (dois cliques, aceite o pedido de administrador)
+     - instala em C:\TaskField (código em \app, dados em \data)
+     - confira se o resumo é igual ao do computador antigo
+     - libera o firewall só na rede privada, configura para ligar junto com o Windows
+       e cria o atalho "TaskField" na área de trabalho
+  4. Tailscale: entre na conta e ligue "Run unattended" (ícone > Preferences).
+  5. Envie o endereço novo para as pessoas (no Planner: Compartilhar acesso).
+
+ATUALIZAR O PLANNER DEPOIS DA MUDANÇA
+  O código continua sendo desenvolvido no computador de desenvolvimento e enviado ao GitHub.
+  Para instalar a versão nova no servidor: entre no Planner como administrador >
+  Usuários > "Atualização do sistema" > Verificar atualizações > Atualizar agora.
+  Funciona de qualquer navegador; ninguém precisa mexer no computador do servidor.
+  (Antes de atualizar é feito um backup do banco. O Planner fica fora do ar por alguns segundos.)
+  O servidor baixa do GitHub com uma chave SOMENTE LEITURA (C:\TaskField\deploy-key),
+  que não dá acesso a nenhuma conta pessoal.
+
+SE PRECISAR CANCELAR
+  No computador antigo, apague o arquivo MIGRADO.txt da pasta de dados
+  (C:\TaskField\data) e abra o Planner normalmente.
+
+Não apague os dados do computador antigo até confirmar, por alguns dias, que o novo está funcionando.

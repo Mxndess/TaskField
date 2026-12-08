@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, icon, avatar, formModal, openMenu, confirmDialog, toast, toastError, fill, fmtRelative, ROLE_LABELS, ROLE_BADGE } from '../dom.js';
+import { h, icon, avatar, formModal, openMenu, confirmDialog, toast, toastError, fill, fmtRelative, fmtDate, ROLE_LABELS, ROLE_BADGE } from '../dom.js';
 import { state, loadUsers } from '../app.js';
 
 export async function renderUsers() {
@@ -39,6 +39,55 @@ export async function renderUsers() {
     } catch (e) { toastError(e); } finally { backupBtn.disabled = false; }
   }
 
+  // ---------- Atualização do sistema ----------
+  const updBody = h('div', { class: 'panel-body' }, h('div', { class: 'spinner' }));
+  const updCheckBtn = h('button', { class: 'btn ghost sm', onclick: () => loadUpdate(true) }, icon('search'), 'Verificar atualizações');
+  const updPanel = h('div', { class: 'panel', style: { marginTop: '20px' } },
+    h('div', { class: 'panel-head' }, icon('download'), h('h3', { class: 'grow' }, 'Atualização do sistema'), updCheckBtn),
+    updBody);
+  const commitLine = (c) => h('div', { class: 'upd-commit' },
+    h('span', { class: 'mono faint' }, c.hash), h('span', { class: 'grow' }, c.subject),
+    h('span', { class: 'faint small', style: { whiteSpace: 'nowrap' } }, fmtDate(c.date.slice(0, 10))));
+
+  function renderUpdate(st, checked) {
+    const line = (label, value) => h('div', { class: 'kv' }, h('span', { class: 'faint' }, label), h('span', null, value));
+    const canApply = st.supervised && !st.error && !st.dirty.length && st.pending.length > 0;
+    fill(updBody, h('div', { class: 'stack', style: { gap: '8px' } },
+      line('Versão instalada', st.current ? h('span', null, h('span', { class: 'mono' }, st.current.hash), ` · ${st.current.subject} · ${fmtDate(st.current.date.slice(0, 10))}`) : '—'),
+      st.error && h('p', { class: 'form-error' }, st.error),
+      !st.supervised && h('p', { class: 'muted small' }, 'Este é um computador de desenvolvimento: a atualização com um clique só fica disponível no servidor instalado pelo 2-importar.'),
+      st.dirty.length > 0 && h('p', { class: 'form-error' }, `O código deste servidor tem ${st.dirty.length} arquivo(s) alterado(s) à mão. A atualização fica bloqueada para não perder essas mudanças.`),
+      checked && !st.error && (st.pending.length
+        ? [h('div', { class: 'section-title' }, `${st.pending.length} novidade(s) disponível(is):`), h('div', { class: 'upd-list' }, st.pending.map(commitLine))]
+        : h('p', { class: 'small' }, h('span', { class: 'badge green' }, 'Em dia'), ' O sistema já está na versão mais recente.')),
+      canApply && h('div', null, h('button', { class: 'btn orange', onclick: () => applyUpdate(st) }, icon('download'), 'Atualizar agora')),
+      !checked && h('p', { class: 'faint small' }, 'Clique em "Verificar atualizações" para ver se há uma versão nova no GitHub.')));
+  }
+
+  async function loadUpdate(check = false) {
+    updCheckBtn.disabled = true;
+    if (check) fill(updBody, h('div', { class: 'row' }, h('div', { class: 'spinner' }), h('span', { class: 'muted small' }, 'Consultando o GitHub…')));
+    try { renderUpdate(await api.get(`/api/admin/update${check ? '?check=1' : ''}`), check); }
+    catch (e) { fill(updBody, h('p', { class: 'form-error' }, e.message)); }
+    finally { updCheckBtn.disabled = false; }
+  }
+
+  async function applyUpdate(st) {
+    if (!(await confirmDialog(`Instalar ${st.pending.length} novidade(s) agora? Antes é feito um backup do banco. O Planner fica fora do ar por alguns segundos para todo mundo enquanto reinicia.`, { okText: 'Atualizar agora', danger: false }))) return;
+    fill(updBody, h('div', { class: 'row' }, h('div', { class: 'spinner' }), h('span', { class: 'muted small' }, 'Fazendo backup e baixando a versão nova…')));
+    let r;
+    try { r = await api.post('/api/admin/update'); } catch (e) { toastError(e); return loadUpdate(true); }
+    if (!r.updated) { toast('Nada para atualizar.'); return loadUpdate(true); }
+    fill(updBody, h('div', { class: 'row' }, h('div', { class: 'spinner' }), h('span', { class: 'muted small' }, `Atualizado para ${r.to.hash}. Reiniciando o servidor…`)));
+    // Espera o servidor cair e voltar, depois recarrega a página com o código novo.
+    await new Promise((ok) => setTimeout(ok, 2500));
+    for (let i = 0; i < 60; i++) {
+      try { const res = await fetch('/api/auth/status', { cache: 'no-store' }); if (res.ok) { location.reload(); return; } } catch {}
+      await new Promise((ok) => setTimeout(ok, 1000));
+    }
+    fill(updBody, h('p', { class: 'form-error' }, 'O servidor não voltou em 1 minuto. Veja o arquivo servidor.log no computador do servidor.'));
+  }
+
   const el = h('div', { class: 'page', style: { maxWidth: '980px' } },
     h('div', { class: 'page-head' },
       h('div', { class: 'grow' },
@@ -49,7 +98,8 @@ export async function renderUsers() {
       h('table', { class: 'table' },
         h('thead', null, h('tr', null, h('th', null, 'Nome'), h('th', { class: 'hide-sm' }, 'E-mail'), h('th', null, 'Perfil'), h('th', null, 'Status'), h('th', null, ''))),
         tbody)),
-    backupPanel);
+    backupPanel,
+    updPanel);
 
   const render = () => {
     fill(tbody, ...state.users.map((u) => h('tr', { class: u.active ? '' : 'inactive' },
@@ -109,5 +159,6 @@ export async function renderUsers() {
 
   render();
   loadBackup();
+  loadUpdate(false);
   return { el };
 }

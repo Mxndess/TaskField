@@ -23,6 +23,14 @@ import { scheduleBackups } from './src/backup.js';
 import { DATA_DIR } from './src/db.js';
 import { registerMcp } from './src/mcp.js';
 import { watchAddresses } from './src/network.js';
+import { existsSync, readFileSync } from 'node:fs';
+
+// Depois de migrar para outro computador, a cópia antiga não pode voltar a funcionar (os dados se dividiriam).
+const MIGRATED_MARK = join(DATA_DIR, 'MIGRADO.txt');
+if (existsSync(MIGRATED_MARK)) {
+  console.error(`Este Planner foi migrado para outro computador e não vai iniciar aqui.\n${readFileSync(MIGRATED_MARK, 'utf8')}`);
+  process.exit(1);
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
