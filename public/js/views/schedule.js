@@ -116,7 +116,10 @@ export async function candidatesPanel({ lat, lng, date, start, end, exclude, rou
         const best = data.candidates[0];
         layers.push(L.polyline([[best.lat, best.lng], [lat, lng]], { color: '#2DD4BF', weight: 2, dashArray: '6 6', opacity: 0.8 }).addTo(map));
       }
-      map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 12 });
+      const fit = () => map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 12 });
+      fit();
+      // O painel pode ainda não estar na tela (tamanho zero): reenquadra depois que ele aparece.
+      if (ownMap) setTimeout(() => { map.invalidateSize(); fit(); }, 120);
     } catch (e) { toastError(e); }
   };
 
