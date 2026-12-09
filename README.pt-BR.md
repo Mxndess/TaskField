@@ -79,6 +79,16 @@ Para instalações, manutenções, retiradas e trocas de equipamento. **Os técn
 
 É preciso ter internet no PC do servidor.
 
+## Marca e materiais (Marketing)
+
+- Materiais por categoria: **logos, cores e fontes, modelos, fotos, folhetos e vídeos**
+- Cada material reúne **vários arquivos** (ex.: o mesmo logo em SVG, PNG e PDF), com miniatura das imagens e download em um clique
+- Situação **atual** ou **obsoleto**: os obsoletos somem da lista padrão e ficam marcados para ninguém usar em material novo
+- **Paleta de cores** com nome e código, copiável com um clique
+- Ligação opcional com um **equipamento**: o material aparece na aba "Materiais de marketing" da página do modelo em Firmware
+- **Só administradores e a "Equipe de Marketing"** (opção por usuário em Usuários) alteram; todos os outros veem e baixam
+- SVG é exibido com CSP `sandbox` (nunca executa script embutido); os demais arquivos são sempre baixados
+
 ## Scripts de equipamento
 
 - Cada registro é uma **versão de script** (ex.: `ScriptHorizonte1.2`) de um modelo de equipamento (os mesmos modelos do Firmware), com um arquivo, observações e SHA-256
@@ -96,6 +106,7 @@ Para instalações, manutenções, retiradas e trocas de equipamento. **Os técn
 | Excluir versão de firmware, substituir ou remover arquivo já enviado | | | ✓ |
 | Restaurar itens da lixeira | | ✓ | ✓ |
 | Excluir definitivamente ou esvaziar a lixeira | | | ✓ |
+| Alterar Marca e materiais | | só a equipe de Marketing | ✓ |
 | Gerenciar usuários | | | ✓ |
 
 As regras valem para o site, para a API REST e para a IA (MCP). Com o token de um Visualizador, a IA só recebe as ferramentas de consulta.
@@ -121,13 +132,14 @@ claude mcp add --transport http taskfield http://localhost:3000/api/mcp --header
 
 Para o Claude Desktop, use `npx mcp-remote` (com `--allow-http` quando o endereço é da rede local, sem HTTPS). A página do app mostra a configuração pronta.
 
-**42 ferramentas**, agrupadas por área (a página **Integração com IA** lista todas, com um exemplo de pedido para cada uma):
+**43 ferramentas**, agrupadas por área (a página **Integração com IA** lista todas, com um exemplo de pedido para cada uma):
 
 - **Tarefas**: `list_boards`, `get_board`, `search_tasks`, `get_task`, `my_tasks`, `list_users`, `create_task`, `update_task`, `add_comment`, `add_checklist_item`, `set_checklist_item`
 - **Firmware**: `list_firmware_models`, `get_firmware_model`, `create_firmware_model`, `create_firmware_version`, `update_firmware_version`, `register_firmware_update`, `link_firmware_to_task`, `unlink_firmware_from_task`, `report_summary`
 - **Agenda de técnicos**: `list_appointments`, `get_appointment`, `find_address`, `suggest_technicians`, `create_appointment`, `update_appointment`, `monthly_closing`, `list_service_types`
 - **Técnicos e clientes**: `list_technicians`, `create_technician`, `update_technician`, `list_technician_blocks`, `add_technician_block`, `remove_technician_block`, `list_clients`, `client_overview`, `create_client`, `update_client`
 - **Scripts**: `list_scripts`, `read_script_file` (lê o texto em partes; recusa binários), `create_script`, `update_script`
+- **Marketing**: `list_brand_assets` (logos, cores e materiais, com os links para baixar)
 
 As ferramentas aceitam nomes em vez de ids (ex.: quadro "engenharia", pessoa "ana" ou "me", modelo "x3", versão "v2.3.1").
 
