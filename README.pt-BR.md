@@ -61,6 +61,7 @@ Para instalações, manutenções, retiradas e trocas de equipamento. **Os técn
 
 - **Técnicos**: próprio ou terceirizado, telefone, CPF/CNPJ, PIX, **endereço base** (marcado no mapa) e quanto cobra: **valor por km** de deslocamento e uma **tabela de preço por tipo de serviço**, cobrado **por veículo** ou **por visita**. Os tipos padrão são Instalação, Manutenção, Retirada e Troca de equipamento, e a equipe pode **adicionar novos** (ex.: Vídeo telemetria) pelo cadastro do técnico ou em Técnicos → Tipos de serviço (renomear, desativar ou reativar). Quem tem visitas no histórico não pode ser excluído, só desativado
 - **Clientes**: contato e endereço. O endereço do cliente vira o local padrão da visita
+- **Página do cliente**: contato com atalho para WhatsApp, endereço no mapa, indicadores do ano (visitas, próxima e última visita, veículos atendidos, gasto e custo médio) e abas **Visitas**, **Veículos** (histórico por placa), **Equipamentos e firmware** (versão instalada x atual), **Scripts** e **Custos** (por mês e por técnico), com exportação das visitas em Excel
 - **Agenda da semana**: uma linha por técnico e um dia por coluna. Arrastar uma visita muda o dia ou o técnico (o custo é recalculado). Conflitos de horário do mesmo técnico ficam em vermelho
 - **Sugerir técnicos pela distância**: mostra os técnicos ativos ordenados pela distância por estrada até o local, com o custo estimado (km × valor por km, ida e volta ou só ida) e quem já tem visita no horário, tudo num mapa. A página Técnicos → "Mapa e distâncias" faz a mesma consulta para qualquer endereço
 - **Custo da visita = soma dos serviços + deslocamento**. Uma visita pode ter **vários serviços** (ex.: Instalação em 3 veículos + Vídeo telemetria). Cada linha: valor da tabela do técnico × quantidade (ou fixo por visita). Deslocamento: km × valor por km (ida e volta ou só ida). Os valores ficam **gravados na visita**, então reajustar a tabela não muda visitas antigas. Dá para ajustar o valor do serviço ou a distância só naquela visita, e lançar o custo final combinado
@@ -74,7 +75,15 @@ Para instalações, manutenções, retiradas e trocas de equipamento. **Os técn
 - **Distância por estrada**: OSRM. Se ele não responder, o sistema usa a linha reta e avisa
 - Mapa: Leaflet, incluído em `public/vendor/leaflet`
 
+**Google Maps (opcional)**: o administrador cola uma chave da Google Cloud em **Usuários → Google Maps** e escolhe quais recursos usar: Geocoding (botão "Localizar"), Places (sugestões de endereço enquanto digita), Routes (km e **tempo de carro** por estrada) e Map Tiles (mapa do Google). A chave fica só no banco e **nunca vai para o navegador**: tudo passa pelo servidor. Se um recurso do Google falhar, o sistema volta sozinho para o OpenStreetMap e fica 10 minutos sem tentar de novo. Há um botão de teste por API, com o motivo do erro em português.
+
 É preciso ter internet no PC do servidor.
+
+## Scripts de equipamento
+
+- Cada registro é uma **versão de script** (ex.: `ScriptHorizonte1.2`) de um modelo de equipamento (os mesmos modelos do Firmware), com um arquivo, observações e SHA-256
+- Pode ser **genérico** ou atribuído a um ou mais **clientes**; a página do cliente mostra os scripts dele
+- Filtros por equipamento e cliente, visualização do conteúdo em texto e integração com a lixeira
 
 ## Perfis e permissões
 
@@ -110,9 +119,17 @@ Na página **Integração com IA**, cada usuário gera os próprios **tokens de 
 claude mcp add --transport http taskfield http://localhost:3000/api/mcp --header "Authorization: Bearer SEU_TOKEN"
 ```
 
-Para o Claude Desktop, use `npx mcp-remote`. A página do app mostra a configuração pronta.
+Para o Claude Desktop, use `npx mcp-remote` (com `--allow-http` quando o endereço é da rede local, sem HTTPS). A página do app mostra a configuração pronta.
 
-Ferramentas: `list_boards`, `get_board`, `search_tasks`, `get_task`, `my_tasks`, `list_users`, `create_task`, `update_task`, `add_comment`, `add_checklist_item`, `set_checklist_item`, `list_firmware_models`, `get_firmware_model`, `create_firmware_model`, `create_firmware_version`, `update_firmware_version`, `register_firmware_update`, `link_firmware_to_task`, `unlink_firmware_from_task`, `report_summary`. As ferramentas aceitam nomes em vez de ids (ex.: quadro "engenharia", pessoa "ana" ou "me", modelo "x3", versão "v2.3.1").
+**42 ferramentas**, agrupadas por área (a página **Integração com IA** lista todas, com um exemplo de pedido para cada uma):
+
+- **Tarefas**: `list_boards`, `get_board`, `search_tasks`, `get_task`, `my_tasks`, `list_users`, `create_task`, `update_task`, `add_comment`, `add_checklist_item`, `set_checklist_item`
+- **Firmware**: `list_firmware_models`, `get_firmware_model`, `create_firmware_model`, `create_firmware_version`, `update_firmware_version`, `register_firmware_update`, `link_firmware_to_task`, `unlink_firmware_from_task`, `report_summary`
+- **Agenda de técnicos**: `list_appointments`, `get_appointment`, `find_address`, `suggest_technicians`, `create_appointment`, `update_appointment`, `monthly_closing`, `list_service_types`
+- **Técnicos e clientes**: `list_technicians`, `create_technician`, `update_technician`, `list_technician_blocks`, `add_technician_block`, `remove_technician_block`, `list_clients`, `client_overview`, `create_client`, `update_client`
+- **Scripts**: `list_scripts`, `read_script_file` (lê o texto em partes; recusa binários), `create_script`, `update_script`
+
+As ferramentas aceitam nomes em vez de ids (ex.: quadro "engenharia", pessoa "ana" ou "me", modelo "x3", versão "v2.3.1").
 
 A **API REST** também aceita o token: `curl http://localhost:3000/api/my-tasks -H "Authorization: Bearer SEU_TOKEN"`.
 
@@ -127,6 +144,9 @@ src/auth.js          senhas e sessões
 src/http.js          roteador e utilitários
 src/routes/          API REST (auth, users, boards, cards, firmware, schedule, reports...)
 src/mcp.js           servidor MCP para assistentes de IA
+src/mcp-schedule.js  ferramentas MCP da agenda, clientes, técnicos e scripts
+src/google.js        Google Maps opcional (com volta automática ao OpenStreetMap)
+src/update.js        atualização do sistema pelo GitHub
 src/xlsx.js          gerador de planilhas .xlsx sem dependências
 src/geo.js           geocodificação e distâncias (ViaCEP, Nominatim, Photon, OSRM)
 public/              frontend (HTML/CSS/JS, sem build)
@@ -162,6 +182,13 @@ O arquivo fica na raiz do projeto e não vai para o Git. Copie `planner.config.e
 4. Copie o conteúdo de `backupDir/uploads` para `dataDir/uploads`, sem apagar nada que já esteja lá.
 5. Ligue o servidor de novo.
 
+## Mudar o servidor de computador e atualizar pelo próprio sistema
+
+- **`migracao/1-exportar.cmd`** (no computador antigo): desliga o servidor, confere a integridade do banco e gera um `.zip` com código e dados. Depois disso o servidor antigo **se recusa a iniciar** (`MIGRADO.txt`), para os dados não se dividirem em dois lugares.
+- **`migracao/2-importar.cmd`** (no computador novo): instala em `C:\TaskField` (código em `app`, dados em `data`), libera o firewall só na rede privada, cria uma tarefa do Windows que liga o servidor junto com o computador e o atalho na área de trabalho. O passo a passo está em `migracao/LEIA-ME.txt`.
+- **Atualização do sistema** (Usuários, só administradores): verifica se há versão nova no GitHub, faz backup, aplica com *fast-forward* e reinicia. O servidor roda dentro de `ops/rodar-servidor.cmd`, que o liga de novo depois da atualização. O acesso ao GitHub usa uma chave **somente leitura** (*deploy key*).
+- **Compartilhar acesso**: mostra os endereços atuais do servidor na rede e avisa no log quando o IP muda.
+
 ## API
 
 Todas as rotas ficam em `/api/*` e usam JSON. As principais:
@@ -174,6 +201,8 @@ Todas as rotas ficam em `/api/*` e usam JSON. As principais:
 | POST | `/api/cards` | `{ column_id, title, ... }` |
 | PATCH | `/api/cards/:id` | `title, description, priority, start_date, due_date, column_id, position, completed, assignees[], labels[]` |
 | GET | `/api/my-tasks` | tarefas abertas do usuário logado |
+| GET | `/api/clients/:id/overview` | tudo de um cliente: visitas, placas, firmware, scripts e custos |
+| GET | `/api/clients/:id/visits.xlsx` | visitas do cliente em Excel |
 
 ## Ideias para o futuro
 
