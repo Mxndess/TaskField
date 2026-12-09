@@ -8,7 +8,7 @@ import { canRequest, VIEWER_MESSAGE } from './auth.js';
 import { scheduleTools } from './mcp-schedule.js';
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const SERVER_INFO = { name: 'taskfield', title: 'TaskField', version: '0.5.0' };
+const SERVER_INFO = { name: 'taskfield', title: 'TaskField', version: '0.6.0' };
 const PRIORITIES = ['nenhuma', 'baixa', 'media', 'alta', 'urgente'];
 const STATUS = ['dev', 'testing', 'stable', 'deprecated'];
 
@@ -342,7 +342,7 @@ export function registerMcp(router) {
           protocolVersion: v,
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
-          instructions: `Planner interno da TaskField. Você está agindo como ${user.name}. Use list_boards/get_board para descobrir nomes de quadros e colunas antes de criar ou mover tarefas. Para a agenda de técnicos: list_appointments, suggest_technicians (técnico mais perto e mais barato) e create_appointment/update_appointment; clientes, técnicos e serviços podem ser informados pelo nome. Confirme com a pessoa antes de criar, remarcar, cancelar ou marcar visitas como pagas. Datas no formato AAAA-MM-DD. Hoje é ${new Date().toLocaleDateString('sv-SE')}.`,
+          instructions: `Planner interno da TaskField. Você está agindo como ${user.name}. Use list_boards/get_board para descobrir nomes de quadros e colunas antes de criar ou mover tarefas. Para a agenda de técnicos: list_appointments, suggest_technicians (técnico mais perto e mais barato) e create_appointment/update_appointment; clientes, técnicos e serviços podem ser informados pelo nome. Logos, cores e materiais de marketing: list_brand_assets. Confirme com a pessoa antes de criar, remarcar, cancelar ou marcar visitas como pagas. Datas no formato AAAA-MM-DD. Hoje é ${new Date().toLocaleDateString('sv-SE')}.`,
         });
       }
       case 'ping': return ok({});

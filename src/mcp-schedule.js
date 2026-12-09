@@ -251,6 +251,34 @@ export function scheduleTools(tool, { invoke, S, str, strOrNum, date, toolFail, 
       });
     }, true);
 
+  tool('list_brand_assets', 'Marca e materiais (marketing): logos, cores e fontes, modelos, fotos, folhetos e vídeos, com os arquivos de cada um e o link para baixar. Por padrão só os atuais (não obsoletos).',
+    S({
+      search: str('Texto para buscar no nome, descrição, arquivos ou cores (opcional)'),
+      category: str('logo, cores, modelo, foto, folheto, video ou outro (opcional)'),
+      equipment: strOrNum('Equipamento ligado ao material (opcional)'),
+      include_obsolete: { type: 'boolean', description: 'Incluir materiais obsoletos (padrão: não)' },
+    }), async (a, u) => {
+      const p = new URLSearchParams();
+      if (a.category) {
+        const c = norm(a.category);
+        const key = Object.entries({ logo: ['logo'], cores: ['cor', 'fonte', 'paleta'], modelo: ['modelo', 'template'], foto: ['foto', 'imagem'],
+          folheto: ['folheto', 'catalogo', 'ficha'], video: ['video'], outro: ['outro'] }).find(([, words]) => words.some((w) => c.startsWith(w)))?.[0];
+        if (!key) toolFail('Categoria inválida. Use: logo, cores, modelo, foto, folheto, video ou outro.');
+        p.set('category', key);
+      }
+      if (a.equipment) p.set('model_id', resolveModel(a.equipment).id);
+      const q = a.search ? norm(a.search) : '';
+      return (await invoke(u, 'GET', `/api/brand?${p}`)).assets
+        .filter((x) => a.include_obsolete || x.status !== 'obsolete')
+        .filter((x) => !q || norm(`${x.name} ${x.description} ${x.files.map((f) => f.name).join(' ')} ${x.colors.map((c) => `${c.name} ${c.hex}`).join(' ')}`).includes(q))
+        .map((x) => clean({
+          id: x.id, name: x.name, category: x.category_label, status: x.status === 'obsolete' ? 'obsoleto' : 'atual',
+          equipment: x.model_name || undefined, description: x.description || undefined,
+          colors: x.colors.length ? x.colors.map((c) => `${c.name ? `${c.name}: ` : ''}${c.hex}`) : undefined,
+          files: x.files.map((f) => `${f.name} (${f.ext}, ${Math.max(1, Math.round(f.size / 1024))} KB) → baixar em /api/brand/files/${f.id}`),
+        }));
+    }, true);
+
   // ---------- Alterações ----------
   const apptSchema = {
     date: date('Data'), start_time: time('Início'), end_time: time('Fim'),

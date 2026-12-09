@@ -430,6 +430,42 @@ CREATE TABLE IF NOT EXISTS app_settings (
 );
 `);
 
+// 9) Marca e materiais (marketing): cada material tem vários arquivos (ex.: logo em SVG, PNG e PDF),
+//    pode estar ligado a um equipamento e, na categoria "cores", guarda a paleta da marca.
+db.exec(`
+CREATE TABLE IF NOT EXISTS brand_assets (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  category    TEXT NOT NULL DEFAULT 'outro',
+  description TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'current' CHECK (status IN ('current','obsolete')),
+  model_id    INTEGER REFERENCES equipment_models(id) ON DELETE SET NULL,
+  colors      TEXT NOT NULL DEFAULT '[]',
+  created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at  TEXT,
+  deleted_by  INTEGER
+);
+CREATE TABLE IF NOT EXISTS brand_asset_files (
+  id          INTEGER PRIMARY KEY,
+  asset_id    INTEGER NOT NULL REFERENCES brand_assets(id) ON DELETE CASCADE,
+  stored_name TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  size        INTEGER NOT NULL,
+  sha256      TEXT NOT NULL,
+  created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_brand_files_asset ON brand_asset_files(asset_id);
+CREATE INDEX IF NOT EXISTS idx_brand_assets_model ON brand_assets(model_id);
+`);
+
+// 10) Equipe de Marketing: só ela (e administradores) altera "Marca e materiais".
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'marketing')) {
+  db.exec('ALTER TABLE users ADD COLUMN marketing INTEGER NOT NULL DEFAULT 0');
+}
+
 export function getSetting(key, fallback = null) {
   const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key);
   if (!row) return fallback;

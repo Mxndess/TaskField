@@ -59,6 +59,9 @@ const TOOLS = [
     ['update_script', 'Renomeia, muda observações ou os clientes do script', 'A Transportadora Horizonte também usa o ScriptHorizonte1.2'],
     ['find_address', 'Procura endereço no mapa e devolve coordenadas e precisão', 'Onde fica o CEP 13347-000?'],
   ]],
+  ['Marketing', [
+    ['list_brand_assets', 'Logos, cores e fontes, modelos, fotos e folhetos, com os arquivos para baixar', 'Me passa o logo em PNG para fundo escuro'],
+  ]],
   ['Relatórios', [
     ['report_summary', 'Indicadores do período: por pessoa, por quadro e firmware', 'Resumo dos últimos 30 dias'],
   ]],

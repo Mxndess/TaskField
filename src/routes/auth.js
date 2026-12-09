@@ -63,7 +63,7 @@ export default function register(r) {
     sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
   }, { public: true });
 
-  r.get('/api/auth/me', ({ user }) => ({ user }));
+  r.get('/api/auth/me', ({ user }) => ({ user: { ...user, marketing: !!user.marketing } }));
 
   r.post('/api/auth/password', async ({ req, user }) => {
     const b = await readJson(req);

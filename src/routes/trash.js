@@ -1,9 +1,9 @@
-// Lixeira: tarefas, quadros, modelos, versões de firmware e scripts excluídos ficam restauráveis por 30 dias.
+// Lixeira: tarefas, quadros, modelos, versões de firmware, scripts e materiais de marca excluídos ficam restauráveis por 30 dias.
 // Restaurar: qualquer pessoa com permissão de edição. Excluir definitivamente / esvaziar: só administrador.
 import { db, tx, logActivity, TRASH_DAYS } from '../db.js';
 import { fail, intId } from '../http.js';
-import { requireAdmin } from '../auth.js';
-import { hardDeleteBoard, hardDeleteCard, hardDeleteModel, hardDeleteVersion, hardDeleteScript } from '../purge.js';
+import { requireAdmin, requireBrandEditor } from '../auth.js';
+import { hardDeleteBoard, hardDeleteCard, hardDeleteModel, hardDeleteVersion, hardDeleteScript, hardDeleteBrandAsset } from '../purge.js';
 
 const TYPES = {
   board: { table: 'boards', hard: hardDeleteBoard, label: 'Quadro' },
@@ -11,6 +11,7 @@ const TYPES = {
   model: { table: 'equipment_models', hard: hardDeleteModel, label: 'Modelo de firmware' },
   version: { table: 'firmware_versions', hard: hardDeleteVersion, label: 'Versão de firmware' },
   script: { table: 'equipment_scripts', hard: hardDeleteScript, label: 'Script de equipamento' },
+  brand: { table: 'brand_assets', hard: hardDeleteBrandAsset, label: 'Material de marca' },
 };
 
 const purgeAt = `datetime(t.deleted_at, '+${TRASH_DAYS} days')`;
@@ -34,6 +35,9 @@ function listTrash() {
     ...q(`SELECT 'script' AS type, t.id, m.name || ' · ' || t.name AS label, m.name AS context, t.deleted_at, ${purgeAt} AS purge_at, u.name AS deleted_by_name, 0 AS children
         FROM equipment_scripts t JOIN equipment_models m ON m.id = t.model_id LEFT JOIN users u ON u.id = t.deleted_by
         WHERE t.deleted_at IS NOT NULL AND m.deleted_at IS NULL`),
+    ...q(`SELECT 'brand' AS type, t.id, t.name AS label, '' AS context, t.deleted_at, ${purgeAt} AS purge_at, u.name AS deleted_by_name,
+          (SELECT COUNT(*) FROM brand_asset_files f WHERE f.asset_id = t.id) AS children
+        FROM brand_assets t LEFT JOIN users u ON u.id = t.deleted_by WHERE t.deleted_at IS NOT NULL`),
   ].sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
 }
 
@@ -59,6 +63,7 @@ export default function register(r) {
 
   r.post('/api/trash/:type/:id/restore', ({ params, user }) => {
     const { T, row } = getTrashed(params.type, intId(params.id));
+    if (params.type === 'brand') requireBrandEditor(user);
     tx(() => {
       if (params.type === 'card') {
         const board = db.prepare('SELECT deleted_at FROM boards WHERE id = ?').get(row.board_id);

@@ -60,7 +60,7 @@ export function createApiToken(userId, name) {
 function bearerUser(req) {
   const m = /^Bearer\s+(ep_[a-f0-9]{48})$/i.exec(req.headers.authorization || '');
   if (!m) return null;
-  const row = db.prepare(`SELECT u.id, u.name, u.email, u.role, t.id AS token_id FROM api_tokens t
+  const row = db.prepare(`SELECT u.id, u.name, u.email, u.role, u.marketing, t.id AS token_id FROM api_tokens t
     JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND u.active = 1`).get(sha256(m[1]));
   if (!row) return null;
   db.prepare("UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.token_id);
@@ -74,7 +74,7 @@ export function currentUser(req) {
   const token = getSessionToken(req);
   if (!token) return null;
   const row = db.prepare(`
-    SELECT u.id, u.name, u.email, u.role, s.expires_at
+    SELECT u.id, u.name, u.email, u.role, u.marketing, s.expires_at
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND u.active = 1`).get(token);
   if (!row) return null;
@@ -117,4 +117,10 @@ export function requireAdminOrOwner(user, ownerId, what) {
   if (user.role !== 'admin' && ownerId !== user.id) fail(403, `Só um administrador ou quem criou ${what} pode excluir.`);
 }
 
-export const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active });
+export const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, marketing: !!u.marketing });
+
+/** Marca e materiais: só administradores e a equipe de Marketing alteram (visualizador nunca). */
+export const canEditBrand = (user) => user?.role === 'admin' || (user?.role === 'member' && !!user.marketing);
+export function requireBrandEditor(user) {
+  if (!canEditBrand(user)) fail(403, 'Só a equipe de Marketing e os administradores podem alterar Marca e materiais.');
+}

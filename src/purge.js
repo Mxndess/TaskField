@@ -46,6 +46,12 @@ export function hardDeleteScript(id) {
   removeFiles(files);
 }
 
+export function hardDeleteBrandAsset(id) {
+  const files = db.prepare('SELECT stored_name FROM brand_asset_files WHERE asset_id = ?').all(id).map((r) => r.stored_name);
+  db.prepare('DELETE FROM brand_assets WHERE id = ?').run(id);
+  removeFiles(files);
+}
+
 export function hardDeleteModel(id) {
   const files = [...filesOfVersions('model_id = ?', id), ...filesOfScripts('model_id = ?', id)];
   db.prepare('DELETE FROM equipment_models WHERE id = ?').run(id);

@@ -169,7 +169,8 @@ export async function renderUsers() {
     fill(tbody, ...state.users.map((u) => h('tr', { class: u.active ? '' : 'inactive' },
       h('td', null, h('div', { class: 'row' }, avatar(u), h('span', null, u.name), u.id === state.user.id && h('span', { class: 'badge cyan' }, 'você'))),
       h('td', { class: 'hide-sm muted' }, u.email),
-      h('td', null, h('span', { class: `badge ${ROLE_BADGE[u.role] || ''}` }, ROLE_LABELS[u.role] || u.role)),
+      h('td', null, h('div', { class: 'chips' }, h('span', { class: `badge ${ROLE_BADGE[u.role] || ''}` }, ROLE_LABELS[u.role] || u.role),
+        u.marketing && u.role !== 'viewer' && h('span', { class: 'badge orange', title: 'Pode alterar Marca e materiais' }, 'Marketing'))),
       h('td', null, h('span', { class: `badge ${u.active ? 'green' : 'red'}` }, u.active ? 'Ativo' : 'Desativado')),
       h('td', { style: { textAlign: 'right' } },
         h('button', { class: 'icon-btn', 'aria-label': 'Ações', onclick: (e) => openMenu(e.currentTarget, [
@@ -190,6 +191,7 @@ export async function renderUsers() {
         { name: 'name', label: 'Nome', value: u?.name, required: true },
         { name: 'email', label: 'E-mail', type: 'email', value: u?.email, required: true },
         { name: 'role', label: 'Perfil', type: 'select', value: u?.role || 'member', options: [['member', 'Membro — cria e edita'], ['viewer', 'Visualizador — só consulta'], ['admin', 'Administrador — tudo, inclusive usuários e lixeira']] },
+        { name: 'marketing', label: 'Equipe de Marketing: pode cadastrar e alterar "Marca e materiais" (administradores já podem; visualizadores nunca)', type: 'checkbox', value: !!u?.marketing },
         !u && { name: 'password', label: 'Senha inicial', type: 'password', required: true, minlength: 8, autocomplete: 'new-password', hint: 'Mínimo de 8 caracteres. A pessoa pode alterá-la em "Meu perfil".' },
       ].filter(Boolean),
       onSubmit: async (v) => {

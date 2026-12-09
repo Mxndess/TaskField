@@ -839,3 +839,46 @@ fieldset.readonly { border: 0; margin: 0; padding: 0; min-width: 0; display: con
 .plate-detail td { background: var(--deep); }
 .total-row td { border-top: 1px solid var(--line-strong); font-weight: 600; }
 @media (max-width: 800px) { .client-head { grid-template-columns: 1fr; } }
+
+/* ---------- Marca e materiais ---------- */
+.brand-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.brand-card {
+  display: flex; flex-direction: column; text-align: left; padding: 0; overflow: hidden; cursor: pointer; color: inherit; font: inherit;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); transition: border-color .15s, transform .15s;
+}
+.brand-card:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+.brand-card.obsolete { opacity: .6; }
+.brand-card-body { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px; min-width: 0; }
+.brand-name { font-size: .95rem; line-height: 1.3; overflow-wrap: anywhere; }
+.brand-thumb {
+  height: 150px; display: flex; align-items: center; justify-content: center; padding: 14px;
+  background: repeating-conic-gradient(rgba(255, 255, 255, .05) 0 25%, transparent 0 50%) 0 0 / 16px 16px, var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.brand-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.brand-thumb.placeholder { flex-direction: column; gap: 8px; color: var(--faint); background: var(--surface); }
+.brand-thumb.placeholder .icon { width: 40px; height: 40px; }
+.brand-thumb.swatches { padding: 0; align-items: stretch; }
+.brand-thumb.swatches span { flex: 1; }
+.brand-thumb.big { height: 220px; border: 1px solid var(--line); border-radius: var(--r); }
+.brand-detail-top { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 18px; align-items: start; }
+@media (max-width: 720px) { .brand-detail-top { grid-template-columns: 1fr; } }
+.brand-desc { margin: 0; white-space: pre-wrap; line-height: 1.5; }
+.brand-sub { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: .9rem; }
+.brand-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.brand-color {
+  display: flex; align-items: center; gap: 10px; padding: 8px; cursor: pointer; color: inherit; font: inherit;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm);
+}
+.brand-color:hover { border-color: var(--line-strong); }
+.brand-color .sw { width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .15); flex: none; }
+.brand-files { display: flex; flex-direction: column; gap: 6px; }
+.brand-file { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.brand-file .mini {
+  width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--faint);
+  background: repeating-conic-gradient(rgba(255, 255, 255, .06) 0 25%, transparent 0 50%) 0 0 / 10px 10px, var(--deep);
+}
+.brand-file .mini img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.brand-file .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.brand-file .info a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.color-picker { width: 38px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; cursor: pointer; flex: none; }

@@ -18,6 +18,7 @@ import { renderTechnicians, renderClients } from './views/people.js';
 import { renderClientPage } from './views/client.js';
 import { openShareDialog } from './views/share.js';
 import { renderScripts } from './views/scripts.js';
+import { renderBrand } from './views/brand.js';
 
 export const state = {
   user: null,
@@ -49,6 +50,8 @@ export const navigate = (hash) => { location.hash = hash; };
 /** Pode criar/editar? (Visualizador é somente leitura.) */
 export const canEdit = () => state.user?.role !== 'viewer';
 export const isAdmin = () => state.user?.role === 'admin';
+/** Marca e materiais: administradores e a equipe de Marketing. */
+export const canEditBrand = () => isAdmin() || (state.user?.role === 'member' && !!state.user.marketing);
 /** Pode excluir algo criado por ownerId? (admin ou o próprio autor). */
 export const canDeleteOwned = (ownerId) => isAdmin() || (canEdit() && ownerId === state.user?.id);
 
@@ -109,6 +112,8 @@ function renderSidebar() {
     link('#/schedule', 'truck', 'Agendamentos'),
     link('#/technicians', 'user', 'Técnicos'),
     link('#/clients', 'pin', 'Clientes'),
+    h('div', { class: 'nav-section' }, 'Marketing'),
+    link('#/brand', 'megaphone', 'Marca e materiais'),
     h('div', { class: 'nav-section' }, 'Engenharia'),
     h('a', { class: `nav-link${hash.startsWith('#/firmware') ? ' active' : ''}`, href: '#/firmware' }, icon('chip'), h('span', { class: 'label' }, 'Firmware')),
     link('#/scripts', 'code', 'Scripts'),
@@ -173,6 +178,8 @@ async function route() {
     else if (hash === '#/firmware') view = await renderFirmwareList();
     else if ((m = hash.match(/^#\/firmware\/(\d+)$/))) view = await renderFirmwareModel(Number(m[1]));
     else if (hash === '#/scripts') view = await renderScripts();
+    else if (hash === '#/brand') view = await renderBrand();
+    else if ((m = hash.match(/^#\/brand\/(\d+)$/))) view = await renderBrand(Number(m[1]));
     else if (hash === '#/users' && state.user.role === 'admin') view = await renderUsers();
     else if (hash === '#/profile') view = await renderProfile();
     else view = { el: h('div', { class: 'page' }, h('h1', null, 'Página não encontrada'), h('p', { class: 'muted' }, h('a', { href: '#/' }, 'Voltar ao início'))) };

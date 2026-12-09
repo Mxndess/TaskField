@@ -81,6 +81,8 @@ export async function renderFirmwareList() {
 // ---------- Detalhe do modelo ----------
 export async function renderFirmwareModel(modelId) {
   let data = await api.get(`/api/models/${modelId}`);
+  const loadBrand = () => api.get(`/api/brand?model_id=${modelId}`).then((r) => r.assets).catch(() => []);
+  let brand = await loadBrand();
   let tab = 'versions';
   const expanded = new Set();
 
@@ -90,7 +92,7 @@ export async function renderFirmwareModel(modelId) {
   const contentEl = h('div');
   const el = h('div', { class: 'page' }, headEl, statsEl, tabsEl, contentEl);
 
-  const reload = async () => { data = await api.get(`/api/models/${modelId}`); render(); };
+  const reload = async () => { [data, brand] = await Promise.all([api.get(`/api/models/${modelId}`), loadBrand()]); render(); };
   const current = () => data.versions.find((v) => v.is_current);
 
   function render() {
@@ -121,9 +123,27 @@ export async function renderFirmwareModel(modelId) {
         lastUpd && h('span', { class: 'faint small' }, `${lastUpd.version_text} · ${lastUpd.target}`)));
 
     const tabBtn = (key, label, count) => h('button', { class: `tab${tab === key ? ' active' : ''}`, onclick: () => { tab = key; render(); } }, label, h('span', { class: 'badge' }, count));
-    fill(tabsEl, tabBtn('versions', 'Versões', data.versions.length), tabBtn('updates', 'Atualizações em campo', data.updates.length));
+    fill(tabsEl, tabBtn('versions', 'Versões', data.versions.length), tabBtn('updates', 'Atualizações em campo', data.updates.length),
+      brand.length > 0 && tabBtn('brand', 'Materiais de marketing', brand.length));
+    if (tab === 'brand' && !brand.length) tab = 'versions';
 
-    fill(contentEl, tab === 'versions' ? versionsView() : updatesView());
+    fill(contentEl, tab === 'versions' ? versionsView() : tab === 'brand' ? brandView() : updatesView());
+  }
+
+  // ----- Materiais de marketing ligados a este equipamento (ficha técnica, folheto, fotos...) -----
+  function brandView() {
+    return h('div', { class: 'brand-grid' }, brand.map((a) => {
+      const cover = a.files.find((f) => f.id === a.cover_file_id);
+      return h('a', { class: `brand-card${a.status === 'obsolete' ? ' obsolete' : ''}`, href: `#/brand/${a.id}`, style: { textDecoration: 'none' } },
+        cover
+          ? h('div', { class: 'brand-thumb' }, h('img', { src: `/api/brand/files/${cover.id}/view`, alt: a.name, loading: 'lazy' }))
+          : h('div', { class: 'brand-thumb placeholder' }, icon('file'), h('small', null, [...new Set(a.files.map((f) => f.ext))].join(' · ') || 'sem arquivo')),
+        h('div', { class: 'brand-card-body' },
+          h('b', { class: 'brand-name' }, a.name),
+          h('div', { class: 'chips' },
+            a.status === 'obsolete' ? h('span', { class: 'badge red' }, 'Obsoleto') : h('span', { class: 'badge green' }, 'Atual'),
+            h('span', { class: 'badge' }, a.category_label))));
+    }));
   }
 
   // ----- Versões -----

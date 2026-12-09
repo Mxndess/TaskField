@@ -16,8 +16,8 @@ export default function register(r) {
     const password = validatePassword(b.password);
     const role = ROLES.includes(b.role) ? b.role : 'member';
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) fail(409, 'Já existe um usuário com esse e-mail.');
-    const { lastInsertRowid } = db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?,?,?,?)')
-      .run(name, email, hashPassword(password), role);
+    const { lastInsertRowid } = db.prepare('INSERT INTO users (name, email, password_hash, role, marketing) VALUES (?,?,?,?,?)')
+      .run(name, email, hashPassword(password), role, b.marketing ? 1 : 0);
     return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(lastInsertRowid)) };
   });
 
@@ -40,6 +40,7 @@ export default function register(r) {
       if (db.prepare('SELECT 1 FROM users WHERE email = ? AND id <> ?').get(email, id)) fail(409, 'Já existe um usuário com esse e-mail.');
       db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, id);
     }
+    if (b.marketing !== undefined) db.prepare('UPDATE users SET marketing = ? WHERE id = ?').run(b.marketing ? 1 : 0, id);
     if (b.role !== undefined) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(ROLES.includes(b.role) ? b.role : 'member', id);
     if (b.active !== undefined) {
       db.prepare('UPDATE users SET active = ? WHERE id = ?').run(b.active ? 1 : 0, id);
