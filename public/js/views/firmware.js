@@ -69,11 +69,11 @@ export async function renderFirmwareList() {
         h('p', { class: 'sub' }, 'Modelos de equipamento, versões de firmware, código-fonte e histórico de atualizações.')),
       h('input', { class: 'input', type: 'search', placeholder: 'Buscar modelo…', style: { width: '220px' },
         oninput: debounce((e) => { q = e.target.value.trim().toLowerCase(); render(); }, 120) }),
-      h('button', { class: 'btn orange', 'data-write': true, onclick: () => modelForm(null, (m) => navigate(`#/firmware/${m.id}`)) }, icon('plus'), 'Novo modelo')),
+      h('button', { class: 'btn orange', 'data-write': 'suporte', onclick: () => modelForm(null, (m) => navigate(`#/firmware/${m.id}`)) }, icon('plus'), 'Novo modelo')),
     models.length ? grid : h('div', { class: 'panel empty' },
       h('p', null, 'Nenhum modelo cadastrado ainda.'),
       h('p', { class: 'small', style: { margin: '6px 0 14px' } }, 'Comece criando um modelo (ex.: G40 Pro) e depois cadastre as versões de firmware dele.'),
-      h('button', { class: 'btn', 'data-write': true, onclick: () => modelForm(null, (m) => navigate(`#/firmware/${m.id}`)) }, icon('plus'), 'Criar primeiro modelo')));
+      h('button', { class: 'btn', 'data-write': 'suporte', onclick: () => modelForm(null, (m) => navigate(`#/firmware/${m.id}`)) }, icon('plus'), 'Criar primeiro modelo')));
   render();
   return { el };
 }
@@ -103,12 +103,12 @@ export async function renderFirmwareModel(modelId) {
         h('div', { class: 'grow' },
           h('h1', null, m.name),
           (m.manufacturer || m.category) && h('p', { class: 'sub' }, [m.manufacturer, m.category].filter(Boolean).join(' · '))),
-        h('button', { class: 'btn ghost', 'data-write': true, onclick: () => updateForm(), disabled: !data.versions.length, title: data.versions.length ? '' : 'Cadastre uma versão primeiro' }, icon('activity'), 'Registrar atualização'),
-        h('button', { class: 'btn orange', 'data-write': true, onclick: () => versionForm() }, icon('plus'), 'Nova versão'),
-        h('button', { class: 'icon-btn', 'data-write': true, 'aria-label': 'Opções do modelo', onclick: (e) => openMenu(e.currentTarget, [
+        h('button', { class: 'btn ghost', 'data-write': 'suporte', onclick: () => updateForm(), disabled: !data.versions.length, title: data.versions.length ? '' : 'Cadastre uma versão primeiro' }, icon('activity'), 'Registrar atualização'),
+        h('button', { class: 'btn orange', 'data-write': 'suporte', onclick: () => versionForm() }, icon('plus'), 'Nova versão'),
+        h('button', { class: 'icon-btn', 'data-write': 'suporte', 'aria-label': 'Opções do modelo', onclick: (e) => openMenu(e.currentTarget, [
           { icon: 'edit', label: 'Editar modelo', onclick: () => modelForm(m, () => reload()) },
-          canDeleteOwned(m.created_by) && '-',
-          canDeleteOwned(m.created_by) && { icon: 'trash', label: 'Excluir modelo', danger: true, onclick: deleteModel },
+          canDeleteOwned(m.created_by, 'suporte') && '-',
+          canDeleteOwned(m.created_by, 'suporte') && { icon: 'trash', label: 'Excluir modelo', danger: true, onclick: deleteModel },
         ]) }, icon('dots'))),
       m.description && h('p', { class: 'muted fw-desc' }, m.description));
 
@@ -150,7 +150,7 @@ export async function renderFirmwareModel(modelId) {
   function versionsView() {
     if (!data.versions.length) {
       return h('div', { class: 'panel empty' }, h('p', null, 'Nenhuma versão cadastrada.'),
-        h('button', { class: 'btn', 'data-write': true, style: { marginTop: '12px' }, onclick: () => versionForm() }, icon('plus'), 'Cadastrar primeira versão'));
+        h('button', { class: 'btn', 'data-write': 'suporte', style: { marginTop: '12px' }, onclick: () => versionForm() }, icon('plus'), 'Cadastrar primeira versão'));
     }
     return h('div', { class: 'stack' }, sortVersions(data.versions).map(versionCard));
   }
@@ -184,7 +184,7 @@ export async function renderFirmwareModel(modelId) {
         h('span', { class: 'grow faint small' },
           v.release_date ? `Lançada em ${fmtDate(v.release_date)}` : 'Sem data de lançamento',
           v.created_by_name && ` · cadastrada por ${v.created_by_name} ${fmtRelative(v.created_at)}`),
-        h('button', { class: 'icon-btn', 'data-write': true, 'aria-label': 'Opções da versão', onclick: (e) => openMenu(e.currentTarget, [
+        h('button', { class: 'icon-btn', 'data-write': 'suporte', 'aria-label': 'Opções da versão', onclick: (e) => openMenu(e.currentTarget, [
           { icon: 'edit', label: 'Editar versão', onclick: () => versionForm(v) },
           !v.is_current && { icon: 'check', label: 'Marcar como versão atual', onclick: () => patchVersion(v, { is_current: true }, 'Versão atual definida.') },
           v.is_current && { icon: 'close', label: 'Desmarcar como atual', onclick: () => patchVersion(v, { is_current: false }) },

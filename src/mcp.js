@@ -4,11 +4,11 @@
 import { Readable } from 'node:stream';
 import { db } from './db.js';
 import { HttpError, readJson, sendJson } from './http.js';
-import { canRequest, VIEWER_MESSAGE } from './auth.js';
+import { accessError } from './auth.js';
 import { scheduleTools } from './mcp-schedule.js';
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const SERVER_INFO = { name: 'taskfield', title: 'TaskField', version: '0.6.0' };
+const SERVER_INFO = { name: 'taskfield', title: 'TaskField', version: '0.7.0' };
 const PRIORITIES = ['nenhuma', 'baixa', 'media', 'alta', 'urgente'];
 const STATUS = ['dev', 'testing', 'stable', 'deprecated'];
 
@@ -21,7 +21,8 @@ function makeInvoker(router) {
     const [pathname, qs = ''] = path.split('?');
     const m = router.match(method, pathname);
     if (!m) throw new ToolError(`Rota interna não encontrada: ${method} ${pathname}`);
-    if (!canRequest(user, method, pathname)) throw new ToolError(VIEWER_MESSAGE);
+    const denied = accessError(user, method, pathname);
+    if (denied) throw new ToolError(denied);
     const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
     req.headers = { 'content-type': 'application/json' };
     req.socket = { remoteAddress: 'mcp' };
@@ -342,18 +343,17 @@ export function registerMcp(router) {
           protocolVersion: v,
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
-          instructions: `Planner interno da TaskField. Você está agindo como ${user.name}. Use list_boards/get_board para descobrir nomes de quadros e colunas antes de criar ou mover tarefas. Para a agenda de técnicos: list_appointments, suggest_technicians (técnico mais perto e mais barato) e create_appointment/update_appointment; clientes, técnicos e serviços podem ser informados pelo nome. Logos, cores e materiais de marketing: list_brand_assets. Confirme com a pessoa antes de criar, remarcar, cancelar ou marcar visitas como pagas. Datas no formato AAAA-MM-DD. Hoje é ${new Date().toLocaleDateString('sv-SE')}.`,
+          instructions: `Planner interno da TaskField. Você está agindo como ${user.name}. Use list_boards/get_board para descobrir nomes de quadros e colunas antes de criar ou mover tarefas. Para a agenda de técnicos: list_appointments, suggest_technicians (técnico mais perto e mais barato) e create_appointment/update_appointment; clientes, técnicos e serviços podem ser informados pelo nome. Logos, cores e materiais de marketing: list_brand_assets. Cada pessoa só altera o que é do setor dela (Suporte: equipamentos, firmwares e scripts; Agendamento: técnicos, clientes e agenda; Marketing: marca e materiais; quadros: todos). Valores em dinheiro só aparecem para Agendamento e administradores; para os outros vêm vazios (null): diga que são restritos, nunca invente valores. Confirme com a pessoa antes de criar, remarcar, cancelar ou marcar visitas como pagas. Datas no formato AAAA-MM-DD. Hoje é ${new Date().toLocaleDateString('sv-SE')}.`,
         });
       }
       case 'ping': return ok({});
       case 'tools/list':
-        // Visualizador só recebe as ferramentas de consulta.
-        return ok({ tools: tools.filter((t) => user.role !== 'viewer' || t.annotations.readOnlyHint)
+        // Todas as ferramentas aparecem; cada chamada interna confere o setor (e os valores em dinheiro).
+        return ok({ tools: tools
           .map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations })) });
       case 'tools/call': {
         const t = byName.get(params.name);
         if (!t) return err(-32602, `Ferramenta desconhecida: ${params.name}`);
-        if (user.role === 'viewer' && !t.annotations.readOnlyHint) return ok({ content: [{ type: 'text', text: VIEWER_MESSAGE }], isError: true });
         try {
           const result = await t.run(params.arguments || {}, user);
           return ok({ content: [{ type: 'text', text: JSON.stringify(result ?? { ok: true }, null, 2) }], isError: false });

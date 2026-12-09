@@ -27,7 +27,7 @@ export async function renderArchived() {
       h('div', { class: 'meta' }, h('span', null, `${b.cards_done}/${b.cards_total} concluídas`)),
       h('div', { class: 'row', style: { marginTop: '4px' } },
         h('a', { class: 'btn ghost sm', href: `#/board/${b.id}` }, 'Abrir'),
-        canEdit() && h('button', { class: 'btn sm', onclick: () => restore(b) }, 'Restaurar')));
+        canEdit('quadros') && h('button', { class: 'btn sm', onclick: () => restore(b) }, 'Restaurar')));
   }
 
   async function restore(b) {

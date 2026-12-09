@@ -565,14 +565,19 @@ input[type="file"].input::file-selector-button:hover { background: rgba(13,148,1
 .copy-btn { position: absolute; top: 8px; right: 8px; }
 
 /* ---------- Visualizador (somente leitura) ---------- */
-body.viewer [data-write],
-body.viewer .add-card,
-body.viewer .new-column,
-body.viewer .board-tile.new,
-body.viewer .file-chip.empty,
-body.viewer .inline-add { display: none !important; }
-body.viewer .complete-btn { pointer-events: none; }
-body.viewer .column-head { cursor: default; }
+/* Perfis de acesso: botões de alteração somem para quem não é do setor responsável (data-write="área"). */
+body.no-quadros [data-write=""],
+body.no-quadros [data-write="quadros"],
+body.no-quadros .add-card,
+body.no-quadros .new-column,
+body.no-quadros .board-tile.new,
+body.no-quadros .inline-add,
+body.no-suporte [data-write="suporte"],
+body.no-suporte .file-chip.empty,
+body.no-agendamento [data-write="agendamento"],
+body.no-marketing [data-write="marketing"] { display: none !important; }
+body.no-quadros .complete-btn { pointer-events: none; }
+body.no-quadros .column-head { cursor: default; }
 fieldset.readonly { border: 0; margin: 0; padding: 0; min-width: 0; display: contents; }
 .readonly-note { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border-radius: var(--r-sm); background: rgba(45,212,191, .08); border: 1px solid rgba(45,212,191, .25); color: var(--cyan); font-size: .82rem; }
 
@@ -882,3 +887,36 @@ fieldset.readonly { border: 0; margin: 0; padding: 0; min-width: 0; display: con
 .brand-file .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .brand-file .info a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .color-picker { width: 38px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; cursor: pointer; flex: none; }
+
+/* ---------- Painel do dia (início) ---------- */
+.day-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.day-kpi { text-align: left; color: inherit; font: inherit; cursor: pointer; text-decoration: none; transition: border-color .15s, transform .15s; }
+.day-kpi:hover { border-color: var(--line-strong); transform: translateY(-1px); text-decoration: none; }
+.day-kpi.bad { border-color: rgba(255, 107, 107, .45); }
+.day-kpi.bad b { color: var(--red); }
+.day-kpi.warn b { color: var(--yellow); }
+.day-kpi.good b { color: var(--green); }
+.day-list { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 10px; }
+.day-visit {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; text-align: left; cursor: pointer;
+  background: transparent; border: 0; border-radius: var(--r-sm); color: inherit; font: inherit;
+}
+.day-visit:hover { background: var(--blue-soft); }
+.day-visit .when { width: 92px; flex: none; font-size: .8rem; color: var(--mute); }
+.day-visit .t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.day-visit .t b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-visit .t small { color: var(--faint); font-size: .76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-visit.overdue .when { color: var(--red); }
+.day-visit.canceled { opacity: .5; }
+.day-visit.canceled b { text-decoration: line-through; }
+.day-foot { display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--line); color: var(--red); font-size: .85rem; }
+.day-foot a { margin-left: auto; }
+.day-alert { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-sm); font-size: .85rem; }
+.day-alert.bad { background: rgba(255, 107, 107, .12); color: var(--red); }
+.day-alert.warn { background: rgba(255, 181, 71, .12); color: var(--yellow); }
+.day-alert.good { background: rgba(62, 207, 142, .1); color: var(--green); }
+@media (max-width: 720px) { .day-visit .when { width: 70px; } }
+
+/* Perfis de acesso */
+.badge.purple { background: rgba(167, 139, 250, .16); color: #a78bfa; }
+.form-heading { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }

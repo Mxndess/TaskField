@@ -1,7 +1,7 @@
 // Lixeira: restaurar (quem pode editar) ou excluir definitivamente (só administrador).
 import { api } from '../api.js';
 import { h, fill, icon, fmtRelative, parseTs, confirmDialog, toast, toastError } from '../dom.js';
-import { refreshBoards, canEdit, canEditBrand, isAdmin } from '../app.js';
+import { refreshBoards, canEdit, isAdmin } from '../app.js';
 
 const TYPES = {
   board: { icon: 'board', label: 'Quadro' },
@@ -48,7 +48,7 @@ export async function renderTrash() {
         h('b', null, it.label),
         h('small', null, `${t.label}${where}${extra} · excluído ${fmtRelative(it.deleted_at)}${it.deleted_by_name ? ` por ${it.deleted_by_name}` : ''} · ${daysLeft(it.purge_at)}`)),
       h('div', { class: 'actions' },
-        (it.type === 'brand' ? canEditBrand() : canEdit()) && h('button', { class: 'btn sm', onclick: () => restore(it) }, 'Restaurar'),
+        canEdit(it.sector || 'quadros') && h('button', { class: 'btn sm', onclick: () => restore(it) }, 'Restaurar'),
         isAdmin() && h('button', { class: 'btn danger sm', onclick: () => destroy(it) }, 'Excluir de vez')));
   }
 

@@ -2,10 +2,32 @@
 // sugestão do técnico mais próximo (distância por estrada) e fechamento mensal de pagamentos.
 import { db, tx } from '../db.js';
 import { fail, intId, readJson, str, dateOrNull, HttpError } from '../http.js';
-import { requireAdminOrOwner } from '../auth.js';
+import { requireAdminOrOwner, canSeeMoney } from '../auth.js';
 import { geocode, distance, distancesFrom, straightKm, hasCoords } from '../geo.js';
 import { enabled as googleOn, googleAutocomplete, googlePlace, warnOnce } from '../google.js';
 import { buildXlsx, XLSX_MIME } from '../xlsx.js';
+
+// ---------- Valores em dinheiro ----------
+// Só Agendamento e administradores veem valores; para os outros perfis eles saem como null (a tela mostra "******").
+const MONEY_KEYS = new Set(['price_per_km', 'estimated_cost', 'final_cost', 'service_price', 'service_cost', 'travel_cost',
+  'unit_price', 'cost', 'spent_year', 'avg_per_visit', 'unpaid', 'pix']);
+export function hideMoney(v) {
+  if (Array.isArray(v)) return v.map(hideMoney);
+  if (!v || typeof v !== 'object') return v;
+  const out = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (MONEY_KEYS.has(k)) out[k] = null;
+    else if (k === 'service_prices') out[k] = {};
+    else if (k === 'costs') out[k] = null;
+    else out[k] = hideMoney(x);
+  }
+  return out;
+}
+/** Envolve uma rota: mascara os valores da resposta para quem não pode vê-los. */
+const moneyGuard = (handler) => async (ctx) => {
+  const result = await handler(ctx);
+  return canSeeMoney(ctx.user) ? result : { ...hideMoney(result), money_hidden: true };
+};
 
 export const APPT_STATUSES = ['scheduled', 'confirmed', 'done', 'canceled'];
 const OPEN_STATUSES = ['scheduled', 'confirmed'];
@@ -601,25 +623,25 @@ export default function register(r) {
   });
 
   // ---------- Técnicos ----------
-  r.get('/api/technicians', () => ({
+  r.get('/api/technicians', moneyGuard(() => ({
     technicians: db.prepare(`SELECT t.*,
         (SELECT COUNT(*) FROM appointments a WHERE a.technician_id = t.id AND a.status <> 'canceled') AS appointments_count,
         (SELECT MIN(a.date) FROM appointments a WHERE a.technician_id = t.id AND a.status IN ('scheduled','confirmed') AND a.date >= date('now','localtime')) AS next_date
       FROM technicians t ORDER BY t.active DESC, t.name COLLATE NOCASE`).all().map(techOut),
-  }));
+  })));
 
-  r.post('/api/technicians', async ({ req, user }) => {
+  r.post('/api/technicians', moneyGuard(async ({ req, user }) => {
     const p = techPayload(await readJson(req), false);
     const id = insert('technicians', { ...p, created_by: user.id });
     return { technician: techOut(getTech(id)) };
-  });
+  }));
 
-  r.patch('/api/technicians/:id', async ({ req, params }) => {
+  r.patch('/api/technicians/:id', moneyGuard(async ({ req, params }) => {
     const id = intId(params.id);
     getTech(id);
     update('technicians', id, techPayload(await readJson(req), true));
     return { technician: techOut(getTech(id)) };
-  });
+  }));
 
   r.delete('/api/technicians/:id', ({ params, user }) => {
     const t = getTech(intId(params.id));
@@ -638,11 +660,12 @@ export default function register(r) {
       FROM clients c ORDER BY c.active DESC, c.name COLLATE NOCASE`).all(),
   }));
 
-  r.get('/api/clients/:id/overview', ({ params }) => clientOverview(intId(params.id)));
+  r.get('/api/clients/:id/overview', moneyGuard(({ params }) => clientOverview(intId(params.id))));
 
   // Visitas do cliente em Excel.
-  r.get('/api/clients/:id/visits.xlsx', ({ params, res }) => {
+  r.get('/api/clients/:id/visits.xlsx', ({ params, res, user }) => {
     const o = clientOverview(intId(params.id));
+    const money = canSeeMoney(user); // sem permissão: a planilha sai sem as colunas de valores
     const STATUS_LABEL = { scheduled: 'Agendado', confirmed: 'Confirmado', done: 'Concluído', canceled: 'Cancelado' };
     const buf = buildXlsx([{
       name: 'Visitas',
@@ -662,7 +685,11 @@ export default function register(r) {
         a.status === 'canceled' ? null : a.service_cost, a.status === 'canceled' ? null : a.travel_cost,
         a.status === 'canceled' ? null : valueOf(a), a.paid_at, a.notes,
       ]),
-    }]);
+    }].map((sheet) => (money ? sheet : {
+      ...sheet,
+      columns: sheet.columns.filter((c) => c.type !== 'money'),
+      rows: sheet.rows.map((row) => row.filter((_, i) => sheet.columns[i].type !== 'money')),
+    })));
     const safe = o.client.name.normalize('NFD').replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'cliente';
     res.writeHead(200, {
       'Content-Type': XLSX_MIME, 'Content-Length': buf.length,
@@ -694,7 +721,7 @@ export default function register(r) {
   });
 
   // ---------- Agendamentos ----------
-  r.get('/api/appointments', ({ query }) => {
+  r.get('/api/appointments', moneyGuard(({ query }) => {
     const where = [];
     const args = [];
     const from = dateOrNull(query.get('from'), 'de');
@@ -732,29 +759,29 @@ export default function register(r) {
         return { ...a, conflicts: a.status === 'canceled' ? [] : same.filter((o) => o.id !== a.id && overlaps(a, o)).map((o) => ({ id: o.id, start_time: o.start_time, end_time: o.end_time, client_name: o.client_name })) };
       }),
     };
-  });
+  }));
 
-  r.get('/api/appointments/:id', ({ params }) => {
+  r.get('/api/appointments/:id', moneyGuard(({ params }) => {
     const a = withConflicts(getAppt(intId(params.id)));
     return { appointment: { ...a, overdue: isOverdue(a) } };
-  });
+  }));
 
-  r.post('/api/appointments', async ({ req, user }) => {
+  r.post('/api/appointments', moneyGuard(async ({ req, user }) => {
     const b = await readJson(req);
     const next = await buildAppointment(b);
     checkBlocks(next, null, b, user);
     const id = saveAppointment(next, null, user, b.register_firmware);
     return { appointment: withConflicts(getAppt(id)) };
-  });
+  }));
 
-  r.patch('/api/appointments/:id', async ({ req, params, user }) => {
+  r.patch('/api/appointments/:id', moneyGuard(async ({ req, params, user }) => {
     const cur = getAppt(intId(params.id));
     const b = await readJson(req);
     const next = await buildAppointment(b, cur);
     checkBlocks(next, cur, b, user);
     saveAppointment(next, cur, user, b.register_firmware);
     return { appointment: withConflicts(getAppt(cur.id)) };
-  });
+  }));
 
   r.delete('/api/appointments/:id', ({ params, user }) => {
     const a = getAppt(intId(params.id));
@@ -767,7 +794,7 @@ export default function register(r) {
    * Técnicos sugeridos para um local: ordenados pela distância (por estrada, quando disponível),
    * com custo estimado e a agenda do dia (conflito de horário em destaque).
    */
-  r.get('/api/schedule/candidates', async ({ query }) => {
+  r.get('/api/schedule/candidates', moneyGuard(async ({ query }) => {
     const point = parsePoint(`${query.get('lat')},${query.get('lng')}`, 'local');
     const date = dateOrNull(query.get('date'), 'data');
     const slot = { start_time: timeOrNull(query.get('start'), 'início'), end_time: timeOrNull(query.get('end'), 'fim') };
@@ -814,7 +841,7 @@ export default function register(r) {
     ].sort((a, b) => (a.blocked.length > 0) - (b.blocked.length > 0) || a.km - b.km);
     const noLocation = techs.filter((t) => !hasCoords(t)).map((t) => describe(t, null, null));
     return { candidates: list, without_location: noLocation, round_trip: roundTrip };
-  });
+  }));
 
   // ---------- Indisponibilidade ----------
   r.get('/api/technician-blocks', ({ query }) => {

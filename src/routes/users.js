@@ -1,6 +1,6 @@
 import { db } from '../db.js';
 import { fail, intId, readJson, str } from '../http.js';
-import { hashPassword, validatePassword, requireAdmin, publicUser, ROLES } from '../auth.js';
+import { hashPassword, validatePassword, requireAdmin, publicUser, ROLES, normalizeSectors } from '../auth.js';
 
 export default function register(r) {
   // Todos os usuários logados podem ver a lista (para atribuir tarefas).
@@ -15,9 +15,11 @@ export default function register(r) {
     const email = str(b.email, 'e-mail', 200).toLowerCase();
     const password = validatePassword(b.password);
     const role = ROLES.includes(b.role) ? b.role : 'member';
+    const sectors = normalizeSectors(b.sectors);
+    if (role !== 'admin' && !sectors) fail(400, 'Marque pelo menos um perfil: Suporte, Agendamento, Marketing ou Administrador.');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) fail(409, 'Já existe um usuário com esse e-mail.');
-    const { lastInsertRowid } = db.prepare('INSERT INTO users (name, email, password_hash, role, marketing) VALUES (?,?,?,?,?)')
-      .run(name, email, hashPassword(password), role, b.marketing ? 1 : 0);
+    const { lastInsertRowid } = db.prepare('INSERT INTO users (name, email, password_hash, role, sectors) VALUES (?,?,?,?,?)')
+      .run(name, email, hashPassword(password), role, role === 'admin' ? '' : sectors);
     return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(lastInsertRowid)) };
   });
 
@@ -40,8 +42,11 @@ export default function register(r) {
       if (db.prepare('SELECT 1 FROM users WHERE email = ? AND id <> ?').get(email, id)) fail(409, 'Já existe um usuário com esse e-mail.');
       db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, id);
     }
-    if (b.marketing !== undefined) db.prepare('UPDATE users SET marketing = ? WHERE id = ?').run(b.marketing ? 1 : 0, id);
-    if (b.role !== undefined) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(ROLES.includes(b.role) ? b.role : 'member', id);
+    const nextRole = b.role !== undefined ? (ROLES.includes(b.role) ? b.role : 'member') : target.role;
+    const nextSectors = b.sectors !== undefined ? normalizeSectors(b.sectors) : target.sectors;
+    if (nextRole !== 'admin' && !nextSectors) fail(400, 'Marque pelo menos um perfil: Suporte, Agendamento, Marketing ou Administrador.');
+    if (b.role !== undefined) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(nextRole, id);
+    if (b.sectors !== undefined || b.role !== undefined) db.prepare('UPDATE users SET sectors = ? WHERE id = ?').run(nextRole === 'admin' ? '' : nextSectors, id);
     if (b.active !== undefined) {
       db.prepare('UPDATE users SET active = ? WHERE id = ?').run(b.active ? 1 : 0, id);
       if (!b.active) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);

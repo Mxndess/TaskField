@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, icon, avatar, formModal, openMenu, confirmDialog, toast, toastError, fill, fmtRelative, fmtDate, ROLE_LABELS, ROLE_BADGE } from '../dom.js';
+import { h, icon, avatar, formModal, openMenu, confirmDialog, toast, toastError, fill, fmtRelative, fmtDate, SECTOR_LABELS, SECTOR_BADGE } from '../dom.js';
 import { state, loadUsers } from '../app.js';
 import { resetGeoConfig } from '../map.js';
 
@@ -155,7 +155,7 @@ export async function renderUsers() {
     h('div', { class: 'page-head' },
       h('div', { class: 'grow' },
         h('h1', null, 'Usuários'),
-        h('p', { class: 'sub' }, 'Cada pessoa tem seu próprio login. Membros criam e editam; Visualizadores só consultam; Administradores também gerenciam usuários e a lixeira.')),
+        h('p', { class: 'sub' }, 'Cada pessoa tem seu próprio login e um ou mais perfis: Suporte (equipamentos, firmwares e scripts), Agendamento (técnicos, clientes, agenda e valores), Marketing (marca e materiais) ou Administrador (tudo). Todos veem os dados e alteram os quadros.')),
       h('button', { class: 'btn orange', onclick: () => userForm() }, icon('plus'), 'Novo usuário')),
     h('div', { class: 'panel', style: { overflowX: 'auto' } },
       h('table', { class: 'table' },
@@ -169,8 +169,10 @@ export async function renderUsers() {
     fill(tbody, ...state.users.map((u) => h('tr', { class: u.active ? '' : 'inactive' },
       h('td', null, h('div', { class: 'row' }, avatar(u), h('span', null, u.name), u.id === state.user.id && h('span', { class: 'badge cyan' }, 'você'))),
       h('td', { class: 'hide-sm muted' }, u.email),
-      h('td', null, h('div', { class: 'chips' }, h('span', { class: `badge ${ROLE_BADGE[u.role] || ''}` }, ROLE_LABELS[u.role] || u.role),
-        u.marketing && u.role !== 'viewer' && h('span', { class: 'badge orange', title: 'Pode alterar Marca e materiais' }, 'Marketing'))),
+      h('td', null, h('div', { class: 'chips' }, u.role === 'admin'
+        ? h('span', { class: 'badge orange', title: 'Poder total' }, 'Administrador')
+        : (u.sectors || []).length ? u.sectors.map((s) => h('span', { class: `badge ${SECTOR_BADGE[s] || ''}` }, SECTOR_LABELS[s] || s))
+          : h('span', { class: 'badge red', title: 'Edite o usuário e marque pelo menos um perfil' }, 'Sem perfil'))),
       h('td', null, h('span', { class: `badge ${u.active ? 'green' : 'red'}` }, u.active ? 'Ativo' : 'Desativado')),
       h('td', { style: { textAlign: 'right' } },
         h('button', { class: 'icon-btn', 'aria-label': 'Ações', onclick: (e) => openMenu(e.currentTarget, [
@@ -190,13 +192,19 @@ export async function renderUsers() {
       fields: [
         { name: 'name', label: 'Nome', value: u?.name, required: true },
         { name: 'email', label: 'E-mail', type: 'email', value: u?.email, required: true },
-        { name: 'role', label: 'Perfil', type: 'select', value: u?.role || 'member', options: [['member', 'Membro — cria e edita'], ['viewer', 'Visualizador — só consulta'], ['admin', 'Administrador — tudo, inclusive usuários e lixeira']] },
-        { name: 'marketing', label: 'Equipe de Marketing: pode cadastrar e alterar "Marca e materiais" (administradores já podem; visualizadores nunca)', type: 'checkbox', value: !!u?.marketing },
         !u && { name: 'password', label: 'Senha inicial', type: 'password', required: true, minlength: 8, autocomplete: 'new-password', hint: 'Mínimo de 8 caracteres. A pessoa pode alterá-la em "Meu perfil".' },
+        { type: 'heading', label: 'Perfis de acesso', hint: 'Marque um ou mais. Todos veem os dados e alteram os quadros; cada perfil só altera o que é do seu setor.' },
+        { name: 'suporte', label: 'Suporte', type: 'checkbox', value: !!u?.sectors?.includes('suporte'), hint: 'Equipamentos, firmwares, atualizações em campo e scripts.' },
+        { name: 'agendamento', label: 'Agendamento', type: 'checkbox', value: !!u?.sectors?.includes('agendamento'), hint: 'Técnicos, clientes e agenda. Único perfil (além do administrador) que vê e exporta valores em dinheiro.' },
+        { name: 'marketing', label: 'Marketing', type: 'checkbox', value: !!u?.sectors?.includes('marketing'), hint: 'Marca, logos e materiais.' },
+        { name: 'admin', label: 'Administrador', type: 'checkbox', value: u?.role === 'admin', hint: 'Poder total, inclusive usuários, configurações e lixeira.' },
       ].filter(Boolean),
-      onSubmit: async (v) => {
-        if (u) await api.patch(`/api/users/${u.id}`, v);
-        else await api.post('/api/users', v);
+      onSubmit: async ({ suporte, agendamento, marketing, admin, ...v }) => {
+        const sectors = Object.entries({ suporte, agendamento, marketing }).filter(([, on]) => on).map(([k]) => k);
+        if (!admin && !sectors.length) throw new Error('Marque pelo menos um perfil.');
+        const body = { ...v, role: admin ? 'admin' : 'member', sectors };
+        if (u) await api.patch(`/api/users/${u.id}`, body);
+        else await api.post('/api/users', body);
         toast(u ? 'Usuário atualizado.' : 'Usuário criado.');
         await reload();
       },

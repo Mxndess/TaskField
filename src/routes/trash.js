@@ -1,17 +1,17 @@
 // Lixeira: tarefas, quadros, modelos, versões de firmware, scripts e materiais de marca excluídos ficam restauráveis por 30 dias.
-// Restaurar: qualquer pessoa com permissão de edição. Excluir definitivamente / esvaziar: só administrador.
+// Restaurar: o setor responsável pelo item (quadros/tarefas: qualquer setor). Excluir definitivamente / esvaziar: só administrador.
 import { db, tx, logActivity, TRASH_DAYS } from '../db.js';
 import { fail, intId } from '../http.js';
-import { requireAdmin, requireBrandEditor } from '../auth.js';
+import { requireAdmin, requireSector, sectorsOf } from '../auth.js';
 import { hardDeleteBoard, hardDeleteCard, hardDeleteModel, hardDeleteVersion, hardDeleteScript, hardDeleteBrandAsset } from '../purge.js';
 
 const TYPES = {
   board: { table: 'boards', hard: hardDeleteBoard, label: 'Quadro' },
   card: { table: 'cards', hard: hardDeleteCard, label: 'Tarefa' },
-  model: { table: 'equipment_models', hard: hardDeleteModel, label: 'Modelo de firmware' },
-  version: { table: 'firmware_versions', hard: hardDeleteVersion, label: 'Versão de firmware' },
-  script: { table: 'equipment_scripts', hard: hardDeleteScript, label: 'Script de equipamento' },
-  brand: { table: 'brand_assets', hard: hardDeleteBrandAsset, label: 'Material de marca' },
+  model: { table: 'equipment_models', hard: hardDeleteModel, label: 'Modelo de firmware', sector: 'suporte' },
+  version: { table: 'firmware_versions', hard: hardDeleteVersion, label: 'Versão de firmware', sector: 'suporte' },
+  script: { table: 'equipment_scripts', hard: hardDeleteScript, label: 'Script de equipamento', sector: 'suporte' },
+  brand: { table: 'brand_assets', hard: hardDeleteBrandAsset, label: 'Material de marca', sector: 'marketing' },
 };
 
 const purgeAt = `datetime(t.deleted_at, '+${TRASH_DAYS} days')`;
@@ -59,11 +59,12 @@ export function purgeExpired() {
 }
 
 export default function register(r) {
-  r.get('/api/trash', () => ({ items: listTrash(), days: TRASH_DAYS }));
+  r.get('/api/trash', () => ({ items: listTrash().map((it) => ({ ...it, sector: TYPES[it.type].sector || null })), days: TRASH_DAYS }));
 
   r.post('/api/trash/:type/:id/restore', ({ params, user }) => {
     const { T, row } = getTrashed(params.type, intId(params.id));
-    if (params.type === 'brand') requireBrandEditor(user);
+    if (T.sector) requireSector(user, T.sector);
+    else if (!sectorsOf(user).length) fail(403, 'Seu usuário ainda não tem setor definido. Peça a um administrador.');
     tx(() => {
       if (params.type === 'card') {
         const board = db.prepare('SELECT deleted_at FROM boards WHERE id = ?').get(row.board_id);

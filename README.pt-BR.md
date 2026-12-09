@@ -38,7 +38,8 @@ Para criar um atalho com o ícone da TaskField, aponte o atalho para `wscript.ex
 ## Tarefas e quadros
 
 - Login individual com senha criptografada (scrypt), sessão em cookie HttpOnly e limite de tentativas
-- Perfis **Administrador** e **Membro**; administradores criam, editam e desativam usuários e redefinem senhas
+- Perfis de acesso **Suporte**, **Agendamento**, **Marketing** e **Administrador** (vários por pessoa); administradores criam, editam e desativam usuários e redefinem senhas
+- **Painel do dia** na tela inicial: visitas de hoje, visitas sem baixa, minhas tarefas, atrasadas na equipe, valor a pagar a técnicos e alertas de amanhã
 - **Quadros** com cor, descrição, arquivamento e exclusão
 - **Colunas** que podem ser criadas, renomeadas, reordenadas (arrastar) e excluídas
 - **Tarefas** com arrastar e soltar entre colunas, responsáveis, etiquetas, prioridade, data de início, prazo, checklist, comentários e anexos (até 50 MB)
@@ -97,19 +98,24 @@ Para instalações, manutenções, retiradas e trocas de equipamento. **Os técn
 
 ## Perfis e permissões
 
-| Ação | Visualizador | Membro | Administrador |
-|---|:-:|:-:|:-:|
-| Ver quadros, tarefas, calendário, relatórios, firmware e baixar arquivos | ✓ | ✓ | ✓ |
-| Criar e editar tarefas, quadros, colunas, etiquetas, modelos e versões | | ✓ | ✓ |
-| Enviar .zip ou binário para uma versão que ainda não tem arquivo | | ✓ | ✓ |
-| Excluir tarefa, quadro ou modelo de firmware | | só os que criou | ✓ |
-| Excluir versão de firmware, substituir ou remover arquivo já enviado | | | ✓ |
-| Restaurar itens da lixeira | | ✓ | ✓ |
-| Excluir definitivamente ou esvaziar a lixeira | | | ✓ |
-| Alterar Marca e materiais | | só a equipe de Marketing | ✓ |
-| Gerenciar usuários | | | ✓ |
+Cada usuário tem um ou mais perfis: **Suporte**, **Agendamento**, **Marketing** ou **Administrador**. Quem tem dois perfis soma as permissões dos dois.
 
-As regras valem para o site, para a API REST e para a IA (MCP). Com o token de um Visualizador, a IA só recebe as ferramentas de consulta.
+| Ação | Suporte | Agendamento | Marketing | Administrador |
+|---|:-:|:-:|:-:|:-:|
+| Ver todos os dados (quadros, agenda, firmware, scripts, marca) e baixar arquivos | ✓ | ✓ | ✓ | ✓ |
+| Criar e editar quadros, colunas, etiquetas e tarefas | ✓ | ✓ | ✓ | ✓ |
+| Cadastrar e alterar equipamentos, firmwares, atualizações em campo e scripts | ✓ | | | ✓ |
+| Cadastrar e alterar técnicos, clientes, tipos de serviço, agenda e indisponibilidades | | ✓ | | ✓ |
+| Cadastrar e alterar marcas, logos e materiais | | | ✓ | ✓ |
+| Ver e exportar valores em dinheiro (custos, preços, chave PIX, fechamento) | | ✓ | | ✓ |
+| Excluir itens da própria área | só os que criou | só os que criou | só os que criou | ✓ |
+| Excluir versão de firmware, substituir ou remover arquivo já enviado | | | | ✓ |
+| Restaurar da lixeira | itens do Suporte e tarefas | tarefas | itens do Marketing e tarefas | ✓ |
+| Excluir definitivamente ou esvaziar a lixeira, gerenciar usuários e configurações | | | | ✓ |
+
+Para quem não é do Agendamento nem administrador, os valores aparecem como `******`: o servidor nem envia os números, e o fechamento mensal (tela e Excel) fica bloqueado. A planilha de visitas do cliente sai sem as colunas de valores.
+
+As regras valem para o site, para a API REST e para a IA (MCP): a IA age com o perfil do dono do token.
 
 **Lixeira**: tarefas, quadros, modelos e versões excluídos ficam restauráveis por 30 dias, com comentários, anexos, arquivos e vínculos. Depois disso, o servidor apaga tudo de vez automaticamente (ao iniciar e a cada 6 horas), inclusive os arquivos em disco.
 

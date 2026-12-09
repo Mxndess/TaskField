@@ -466,6 +466,14 @@ if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'market
   db.exec('ALTER TABLE users ADD COLUMN marketing INTEGER NOT NULL DEFAULT 0');
 }
 
+// 11) Perfis de acesso por setor (Suporte, Agendamento, Marketing; vários por pessoa). Administrador continua em role.
+// Membros e visualizadores existentes viram Suporte (+ Marketing se já eram da equipe). A coluna "marketing" fica sem uso.
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'sectors')) {
+  db.exec(`ALTER TABLE users ADD COLUMN sectors TEXT NOT NULL DEFAULT '';
+    UPDATE users SET sectors = CASE WHEN marketing = 1 THEN 'suporte,marketing' ELSE 'suporte' END WHERE role <> 'admin';
+    UPDATE users SET role = 'member' WHERE role = 'viewer';`);
+}
+
 export function getSetting(key, fallback = null) {
   const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key);
   if (!row) return fallback;

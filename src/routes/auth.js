@@ -2,7 +2,7 @@ import { db } from '../db.js';
 import { fail, readJson, sendJson, str } from '../http.js';
 import {
   hashPassword, verifyPassword, validatePassword, createSession, sessionCookie,
-  clearCookie, destroySession, publicUser,
+  clearCookie, destroySession, publicUser, sectorsOf,
 } from '../auth.js';
 
 // Limite simples de tentativas de login por IP (memória).
@@ -63,7 +63,7 @@ export default function register(r) {
     sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
   }, { public: true });
 
-  r.get('/api/auth/me', ({ user }) => ({ user: { ...user, marketing: !!user.marketing } }));
+  r.get('/api/auth/me', ({ user }) => ({ user: { ...user, sectors: sectorsOf(user) } }));
 
   r.post('/api/auth/password', async ({ req, user }) => {
     const b = await readJson(req);

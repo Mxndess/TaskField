@@ -58,13 +58,13 @@ export function openCardModal({ cardId, board, onChange, onDelete, onClose }) {
     activityToggle.textContent = activityEl.classList.contains('hidden') ? 'Mostrar' : 'Ocultar';
   } }, 'Mostrar');
 
-  // Visualizador: os campos ficam visíveis, mas desabilitados (fieldset disabled); links de download continuam funcionando.
+  // Sem perfil definido: os campos ficam visíveis, mas desabilitados (fieldset disabled); links de download continuam funcionando.
   const ro = !canEdit();
   if (ro) { titleInput.readOnly = true; completeBtn.disabled = true; }
   const editable = (...children) => h('fieldset', { class: 'readonly', disabled: ro }, ...children);
   const body = h('div', { class: 'card-modal-body' },
     h('div', { class: 'card-modal-main' },
-      ro && h('div', { class: 'readonly-note' }, icon('key'), 'Seu perfil é Visualizador: você pode consultar, mas não alterar.'),
+      ro && h('div', { class: 'readonly-note' }, icon('key'), 'Seu usuário ainda não tem perfil de acesso: você pode consultar, mas não alterar. Peça a um administrador.'),
       editable(
         section('text', 'Descrição', descInput),
         section('chip', 'Firmware', firmwareEl),

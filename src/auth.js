@@ -60,7 +60,7 @@ export function createApiToken(userId, name) {
 function bearerUser(req) {
   const m = /^Bearer\s+(ep_[a-f0-9]{48})$/i.exec(req.headers.authorization || '');
   if (!m) return null;
-  const row = db.prepare(`SELECT u.id, u.name, u.email, u.role, u.marketing, t.id AS token_id FROM api_tokens t
+  const row = db.prepare(`SELECT u.id, u.name, u.email, u.role, u.sectors, t.id AS token_id FROM api_tokens t
     JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND u.active = 1`).get(sha256(m[1]));
   if (!row) return null;
   db.prepare("UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.token_id);
@@ -74,7 +74,7 @@ export function currentUser(req) {
   const token = getSessionToken(req);
   if (!token) return null;
   const row = db.prepare(`
-    SELECT u.id, u.name, u.email, u.role, u.marketing, s.expires_at
+    SELECT u.id, u.name, u.email, u.role, u.sectors, s.expires_at
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND u.active = 1`).get(token);
   if (!row) return null;
@@ -95,32 +95,76 @@ export function requireAdmin(user) {
   if (user.role !== 'admin') fail(403, 'Apenas administradores podem fazer isso.');
 }
 
-export const ROLES = ['admin', 'member', 'viewer'];
-export const VIEWER_MESSAGE = 'Seu perfil é Visualizador (somente leitura). Peça a um administrador para alterar.';
+export const ROLES = ['admin', 'member'];
+export const SECTORS = ['suporte', 'agendamento', 'marketing'];
+export const SECTOR_LABELS = { suporte: 'Suporte', agendamento: 'Agendamento', marketing: 'Marketing' };
 
-// Ações de escrita que o Visualizador ainda pode fazer (sair, trocar a própria senha, gerenciar os próprios tokens).
-const VIEWER_ALLOWED = [
-  ['POST', /^\/api\/auth\/(logout|password)$/],
-  ['POST', /^\/api\/tokens$/],
-  ['DELETE', /^\/api\/tokens\/\d+$/],
-  ['POST', /^\/api\/mcp$/], // o MCP bloqueia as ferramentas de escrita individualmente
+/** Setores do usuário (lista). Administrador tem todos. */
+export const sectorsOf = (user) => (user?.role === 'admin' ? [...SECTORS]
+  : String(user?.sectors || '').split(',').map((s) => s.trim()).filter((s) => SECTORS.includes(s)));
+export const normalizeSectors = (v) => {
+  const list = Array.isArray(v) ? v : String(v ?? '').split(',');
+  return SECTORS.filter((s) => list.map((x) => String(x).trim().toLowerCase()).includes(s)).join(',');
+};
+export const hasSector = (user, sector) => user?.role === 'admin' || sectorsOf(user).includes(sector);
+/** Valores em dinheiro: só Agendamento e administradores. */
+export const canSeeMoney = (user) => hasSector(user, 'agendamento');
+
+const AREA_MESSAGE = {
+  quadros: 'Seu usuário ainda não tem setor definido. Peça a um administrador para marcar o seu setor.',
+  suporte: 'Essa alteração é responsabilidade do Suporte (equipamentos, firmwares e scripts).',
+  agendamento: 'Essa alteração é responsabilidade do Agendamento (técnicos, clientes e agenda).',
+  marketing: 'Essa alteração é responsabilidade do Marketing (marca, logos e materiais).',
+  admin: 'Apenas administradores podem fazer isso.',
+  money: 'Valores financeiros são restritos ao Agendamento e aos administradores.',
+};
+
+// Área de cada rota de escrita. "livre" = qualquer usuário logado (a própria rota confere o resto).
+const WRITE_AREAS = [
+  [/^\/api\/auth\/(logout|password)$/, 'livre'],
+  [/^\/api\/tokens(\/\d+)?$/, 'livre'],
+  [/^\/api\/mcp$/, 'livre'], // o MCP confere cada chamada interna
+  [/^\/api\/trash\/[a-z]+\/\d+\/restore$/, 'livre'], // conferido por tipo de item na rota
+  [/^\/api\/(boards|columns|labels|cards|checklist|comments|attachments)(\/|$)/, 'quadros'],
+  [/^\/api\/(models|versions|updates|scripts)(\/|$)/, 'suporte'],
+  [/^\/api\/(technicians|clients|appointments|technician-blocks|service-types|schedule)(\/|$)/, 'agendamento'],
+  [/^\/api\/brand(\/|$)/, 'marketing'],
+];
+// Leituras restritas (valores em dinheiro em lote).
+const READ_AREAS = [
+  [/^\/api\/schedule\/closing(\.xlsx)?$/, 'money'],
 ];
 
-/** true se o usuário pode executar este método/rota. Visualizador: só leitura (exceto a lista acima). */
-export function canRequest(user, method, path) {
-  if (!user || user.role !== 'viewer' || method === 'GET' || method === 'HEAD') return true;
-  return VIEWER_ALLOWED.some(([m, re]) => m === method && re.test(path));
+const allowed = (user, area) => {
+  if (user.role === 'admin' || area === 'livre') return true;
+  if (area === 'quadros') return sectorsOf(user).length > 0;
+  if (area === 'money') return canSeeMoney(user);
+  return area !== 'admin' && sectorsOf(user).includes(area);
+};
+
+/** Mensagem de erro se o usuário não pode executar este método/rota; null se pode. Escrita sem regra = só admin. */
+export function accessError(user, method, path) {
+  if (!user || user.role === 'admin') return null;
+  const read = method === 'GET' || method === 'HEAD';
+  const rule = (read ? READ_AREAS : WRITE_AREAS).find(([re]) => re.test(path));
+  const area = rule ? rule[1] : (read ? 'livre' : 'admin');
+  return allowed(user, area) ? null : AREA_MESSAGE[area];
 }
+export const canRequest = (user, method, path) => accessError(user, method, path) === null;
 
 /** Exclusões de itens: admin, ou o autor quando a regra permitir. */
 export function requireAdminOrOwner(user, ownerId, what) {
   if (user.role !== 'admin' && ownerId !== user.id) fail(403, `Só um administrador ou quem criou ${what} pode excluir.`);
 }
 
-export const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, marketing: !!u.marketing });
+export const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, sectors: sectorsOf(u) });
 
-/** Marca e materiais: só administradores e a equipe de Marketing alteram (visualizador nunca). */
-export const canEditBrand = (user) => user?.role === 'admin' || (user?.role === 'member' && !!user.marketing);
+/** Marca e materiais: só administradores e o setor de Marketing alteram. */
+export const canEditBrand = (user) => hasSector(user, 'marketing');
 export function requireBrandEditor(user) {
-  if (!canEditBrand(user)) fail(403, 'Só a equipe de Marketing e os administradores podem alterar Marca e materiais.');
+  if (!canEditBrand(user)) fail(403, AREA_MESSAGE.marketing);
+}
+/** Confere o setor responsável (ex.: restaurar da lixeira). */
+export function requireSector(user, sector) {
+  if (!hasSector(user, sector)) fail(403, AREA_MESSAGE[sector] || AREA_MESSAGE.admin);
 }

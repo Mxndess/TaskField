@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, icon, avatar, toast, ROLE_LABELS } from '../dom.js';
+import { h, icon, avatar, toast, profileLabel } from '../dom.js';
 import { state } from '../app.js';
 
 export async function renderProfile() {
@@ -30,7 +30,7 @@ export async function renderProfile() {
     h('div', { class: 'panel', style: { marginBottom: '20px' } },
       h('div', { class: 'panel-body row', style: { gap: '16px' } },
         avatar(u, 'lg'),
-        h('div', null, h('h3', null, u.name), h('p', { class: 'muted small' }, `${u.email} · ${ROLE_LABELS[u.role] || u.role}`)))),
+        h('div', null, h('h3', null, u.name), h('p', { class: 'muted small' }, `${u.email} · ${profileLabel(u)}`)))),
     h('div', { class: 'panel', style: { marginBottom: '20px' } },
       h('div', { class: 'panel-head' }, h('h3', null, 'Alterar senha')),
       h('div', { class: 'panel-body' }, form)),

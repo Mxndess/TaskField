@@ -166,10 +166,12 @@ export function formModal({ title, fields, submitText = 'Salvar', onSubmit, extr
       input = h('select', { class: 'input', name: f.name }, f.options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(f.value) }, l)));
     } else if (f.type === 'textarea') {
       input = h('textarea', { class: 'input', name: f.name, placeholder: f.placeholder, value: f.value ?? '' });
+    } else if (f.type === 'heading') {
+      return h('div', { class: 'form-heading' }, h('b', null, f.label), f.hint && h('small', { class: 'faint' }, f.hint));
     } else if (f.type === 'checkbox') {
       input = h('input', { type: 'checkbox', name: f.name, checked: f.value });
       inputs[f.name] = input;
-      return h('label', { class: 'check' }, input, f.label);
+      return h('label', { class: 'check' }, input, f.hint ? h('span', null, h('b', null, f.label), h('small', { class: 'faint', style: { display: 'block' } }, f.hint)) : f.label);
     } else {
       input = h('input', { class: 'input', name: f.name, type: f.type || 'text', value: f.value ?? '', placeholder: f.placeholder,
         required: f.required, minlength: f.minlength, autocomplete: f.autocomplete || 'off' });
@@ -267,8 +269,12 @@ export function avatar(user, size = '') {
   return h('span', { class: `avatar ${size}`, title: user.name, style: { background: AVATAR_COLORS[user.id % AVATAR_COLORS.length] } }, initials(user.name));
 }
 
-export const ROLE_LABELS = { admin: 'Administrador', member: 'Membro', viewer: 'Visualizador' };
-export const ROLE_BADGE = { admin: 'orange', member: '', viewer: 'cyan' };
+export const ROLE_LABELS = { admin: 'Administrador', member: 'Membro' };
+export const SECTOR_LABELS = { suporte: 'Suporte', agendamento: 'Agendamento', marketing: 'Marketing' };
+export const SECTOR_BADGE = { suporte: 'cyan', agendamento: 'green', marketing: 'purple' };
+/** Perfis de acesso por extenso: "Administrador" ou os setores ("Suporte · Marketing"). */
+export const profileLabel = (u) => (u?.role === 'admin' ? 'Administrador'
+  : (u?.sectors || []).map((s) => SECTOR_LABELS[s] || s).join(' · ') || 'Sem perfil');
 
 export const PRIORITIES = [
   { v: 0, label: 'Nenhuma' }, { v: 1, label: 'Baixa' }, { v: 2, label: 'Média' }, { v: 3, label: 'Alta' }, { v: 4, label: 'Urgente' },

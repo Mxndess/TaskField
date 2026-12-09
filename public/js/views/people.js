@@ -1,9 +1,9 @@
 // Técnicos (próprios e terceirizados, sem login) e clientes, com localização no mapa.
 import { api } from '../api.js';
 import { h, fill, icon, openModal, confirmDialog, toast, toastError, fmtDate, debounce } from '../dom.js';
-import { canEdit, canDeleteOwned, navigate } from '../app.js';
+import { canEdit, canDeleteOwned, canSeeMoney, navigate } from '../app.js';
 import { addressField, createMap, dot, loadLeaflet } from '../map.js';
-import { fmtMoney, candidatesPanel, openAppointment, TYPES, UNITS, ACTIVE_TYPES, loadServiceTypes, newServiceTypeDialog } from './schedule.js';
+import { fmtMoney, MONEY_MASK, candidatesPanel, openAppointment, TYPES, UNITS, ACTIVE_TYPES, loadServiceTypes, newServiceTypeDialog } from './schedule.js';
 
 export const KIND = { own: { label: 'Próprio', cls: 'cyan' }, outsourced: { label: 'Terceirizado', cls: '' } };
 const kindBadge = (k) => h('span', { class: `badge ${KIND[k]?.cls || ''}` }, KIND[k]?.label || k);
@@ -23,11 +23,11 @@ function editModal({ title, rows, onSubmit, onDelete, submitText = 'Salvar' }) {
     footer: [
       onDelete && h('button', { class: 'btn danger', type: 'button', style: { marginRight: 'auto' }, onclick: async () => { if (await onDelete()) m.close(); } }, icon('trash'), 'Excluir'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => m.close() }, 'Cancelar'),
-      canEdit() && btn,
+      canEdit('agendamento') && btn,
     ],
   });
   btn.addEventListener('click', () => form.requestSubmit());
-  if (!canEdit()) form.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; });
+  if (!canEdit('agendamento')) form.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; });
   return m;
 }
 
@@ -44,6 +44,7 @@ export async function techForm(t, onSaved) {
   const email = inp(t?.email, { type: 'email' });
   const doc = inp(t?.document, { placeholder: 'CPF ou CNPJ' });
   const pix = inp(t?.pix);
+  if (!canSeeMoney()) pix.placeholder = MONEY_MASK;
   const services = inp(t?.services, { placeholder: 'Ex.: instalação, manutenção, MDVR' });
   const notes = h('textarea', { class: 'input', value: t?.notes || '', placeholder: 'Avaliação, disponibilidade, observações…' });
   const active = h('input', { type: 'checkbox', checked: t ? !!t.active : true });
@@ -57,7 +58,7 @@ export async function techForm(t, onSaved) {
   const emptyMsg = h('div', { class: 'faint', style: { fontSize: '.85rem' } }, 'Nenhum serviço na tabela. Adicione abaixo os serviços que ele faz.');
   const label = (k) => `${TYPES[k] || k}${ACTIVE_TYPES.some((x) => x.key === k) ? '' : ' (desativado)'}`;
   // Seletor com os serviços que ainda não estão na tabela deste técnico.
-  const addSel = h('select', { class: 'input', 'data-write': true, 'aria-label': 'Adicionar serviço à tabela', onchange: async () => {
+  const addSel = h('select', { class: 'input', 'data-write': 'agendamento', 'aria-label': 'Adicionar serviço à tabela', onchange: async () => {
     const v = addSel.value;
     addSel.value = '';
     if (v === '__new') {
@@ -77,7 +78,7 @@ export async function techForm(t, onSaved) {
     const value = inp(prices[type]?.price ?? '', { type: 'number', min: '0', step: '0.01', placeholder: 'sem preço', 'aria-label': `Valor de ${name}` });
     const unit = h('select', { class: 'input', 'aria-label': `Unidade de ${name}` },
       Object.entries(UNITS).map(([u, l]) => h('option', { value: u, selected: (prices[type]?.unit || 'vehicle') === u }, l)));
-    const hide = h('button', { type: 'button', class: 'icon-btn', 'data-write': true, title: 'Ocultar (ele não faz este serviço)', 'aria-label': `Ocultar ${name}`, onclick: () => {
+    const hide = h('button', { type: 'button', class: 'icon-btn', 'data-write': 'agendamento', title: 'Ocultar (ele não faz este serviço)', 'aria-label': `Ocultar ${name}`, onclick: () => {
       priceRows.splice(priceRows.indexOf(row), 1);
       row.el.remove();
       refreshAdd();
@@ -106,14 +107,15 @@ export async function techForm(t, onSaved) {
     rows: [
       h('div', { class: 'grid-2' }, field('Nome', name), field('Tipo', kind)),
       h('div', { class: 'grid-2' }, field('Telefone / WhatsApp', phone), field('Serviços que faz', services)),
-      priceTable,
+      canSeeMoney() ? priceTable : h('div', { class: 'appt-section' }, h('h4', null, 'Quanto cobra'),
+        h('p', { class: 'faint small' }, `${MONEY_MASK} Valores restritos ao Agendamento e aos administradores.`)),
       addr.el,
       h('div', { class: 'grid-2' }, field('E-mail', email), field('CPF / CNPJ', doc)),
       field('Chave PIX', pix),
       field('Observações', notes),
       h('label', { class: 'check' }, active, 'Ativo (aparece nas sugestões de técnico)'),
     ],
-    onDelete: t && canDeleteOwned(t.created_by) ? async () => {
+    onDelete: t && canDeleteOwned(t.created_by, 'agendamento') ? async () => {
       if (!(await confirmDialog(`Excluir o técnico "${t.name}"?`, { okText: 'Excluir' }))) return false;
       try { await api.del(`/api/technicians/${t.id}`); toast('Técnico excluído.'); onSaved?.(); return true; } catch (e) { toastError(e); return false; }
     } : null,
@@ -151,7 +153,7 @@ export function clientForm(c, onSaved) {
       field('Observações', notes),
       h('label', { class: 'check' }, active, 'Ativo'),
     ],
-    onDelete: c && canDeleteOwned(c.created_by) ? async () => {
+    onDelete: c && canDeleteOwned(c.created_by, 'agendamento') ? async () => {
       if (!(await confirmDialog(`Excluir o cliente "${c.name}"?`, { okText: 'Excluir' }))) return false;
       try { await api.del(`/api/clients/${c.id}`); toast('Cliente excluído.'); onSaved?.(); return true; } catch (e) { toastError(e); return false; }
     } : null,
@@ -167,6 +169,7 @@ export function clientForm(c, onSaved) {
 
 /** "R$ 1,50/km" + uma linha por serviço com preço. */
 function priceSummary(t) {
+  if (!canSeeMoney()) return h('span', { class: 'faint' }, MONEY_MASK);
   const items = Object.entries(t.service_prices || {});
   if (!items.length && !t.price_per_km) return h('span', { class: 'faint' }, '—');
   return h('div', { class: 'price-summary' },
@@ -193,7 +196,7 @@ export async function renderTechnicians() {
     if (!technicians.length) {
       return h('div', { class: 'panel empty' }, h('p', null, 'Nenhum técnico cadastrado.'),
         h('p', { class: 'small', style: { margin: '6px 0 14px' } }, 'Cadastre o técnico próprio e os terceirizados, com o endereço base e o valor por km.'),
-        h('button', { class: 'btn', 'data-write': true, onclick: () => techForm(null, reload) }, icon('plus'), 'Cadastrar técnico'));
+        h('button', { class: 'btn', 'data-write': 'agendamento', onclick: () => techForm(null, reload) }, icon('plus'), 'Cadastrar técnico'));
     }
     return h('div', { class: 'panel', style: { overflowX: 'auto' } },
       h('table', { class: 'table compact clickable' },
@@ -231,7 +234,7 @@ export async function renderTechnicians() {
         L = await loadLeaflet();
         map = await createMap(mapEl);
         const located = technicians.filter((t) => t.active && t.lat != null);
-        located.forEach((t) => dot(L, t.lat, t.lng, t.kind, `${t.name} · ${t.kind === 'own' ? 'próprio' : fmtMoney(t.price_per_km) + '/km'}`).addTo(map));
+        located.forEach((t) => dot(L, t.lat, t.lng, t.kind, `${t.name} · ${t.kind === 'own' ? 'próprio' : canSeeMoney() ? fmtMoney(t.price_per_km) + '/km' : 'terceirizado'}`).addTo(map));
         if (located.length) map.fitBounds(L.latLngBounds(located.map((t) => [t.lat, t.lng])).pad(0.2), { maxZoom: 11 });
       } catch (e) { toastError(e); }
     });
@@ -257,7 +260,7 @@ export async function renderTechnicians() {
       h('input', { class: 'input', type: 'search', placeholder: 'Buscar técnico…', style: { width: '200px' },
         oninput: debounce((e) => { q = e.target.value.trim().toLowerCase(); if (tab === 'list') render(); }, 120) }),
       h('button', { class: 'btn ghost', onclick: () => serviceTypesModal(reload) }, icon('list'), 'Tipos de serviço'),
-      h('button', { class: 'btn orange', 'data-write': true, onclick: () => techForm(null, reload) }, icon('plus'), 'Novo técnico')),
+      h('button', { class: 'btn orange', 'data-write': 'agendamento', onclick: () => techForm(null, reload) }, icon('plus'), 'Novo técnico')),
     tabsEl, contentEl);
   render();
   return { el };
@@ -272,18 +275,18 @@ async function serviceTypesModal(onChanged) {
   const render = () => fill(body,
     h('p', { class: 'muted small' }, 'Os tipos ativos aparecem na tabela de preços dos técnicos e nas visitas. Desativar não apaga o histórico: visitas antigas continuam com o nome que tinham.'),
     h('div', { class: 'cand-list' }, types.map((t) => {
-      const name = h('input', { class: 'input', value: t.name, maxlength: 60, disabled: !canEdit() });
+      const name = h('input', { class: 'input', value: t.name, maxlength: 60, disabled: !canEdit('agendamento') });
       return h('div', { class: `cand${t.active ? '' : ' blocked'}` },
         h('div', { class: 'grow' }, name, t.builtin ? h('small', { class: 'faint' }, 'padrão') : null),
-        canEdit() && h('button', { class: 'btn ghost sm', onclick: async () => {
+        canEdit('agendamento') && h('button', { class: 'btn ghost sm', onclick: async () => {
           try { await api.patch(`/api/service-types/${t.key}`, { name: name.value }); toast('Nome atualizado.'); types = await loadServiceTypes(); render(); onChanged?.(); } catch (e) { toastError(e); }
         } }, 'Salvar nome'),
-        canEdit() && h('button', { class: `btn sm ${t.active ? 'danger' : ''}`, onclick: async () => {
+        canEdit('agendamento') && h('button', { class: `btn sm ${t.active ? 'danger' : ''}`, onclick: async () => {
           try { await api.patch(`/api/service-types/${t.key}`, { active: !t.active }); types = await loadServiceTypes(); render(); onChanged?.(); } catch (e) { toastError(e); }
         } }, t.active ? 'Desativar' : 'Reativar'),
-        canDeleteOwned(t.created_by) && h('button', { class: 'icon-btn', title: 'Excluir', 'aria-label': `Excluir ${t.name}`, onclick: () => removeType(t) }, icon('trash')));
+        canDeleteOwned(t.created_by, 'agendamento') && h('button', { class: 'icon-btn', title: 'Excluir', 'aria-label': `Excluir ${t.name}`, onclick: () => removeType(t) }, icon('trash')));
     })),
-    canEdit() && h('div', null, h('button', { class: 'btn sm', onclick: async () => { if (await newServiceTypeDialog()) { types = await loadServiceTypes(); render(); onChanged?.(); } } }, icon('plus'), 'Novo tipo de serviço')));
+    canEdit('agendamento') && h('div', null, h('button', { class: 'btn sm', onclick: async () => { if (await newServiceTypeDialog()) { types = await loadServiceTypes(); render(); onChanged?.(); } } }, icon('plus'), 'Novo tipo de serviço')));
   async function removeType(t) {
     if (!(await confirmDialog(`Excluir o tipo de serviço "${t.name}"? Ele sai da lista e da tabela de preços de todos os técnicos. Visitas que já usaram continuam com o nome e o valor que tinham.`, { okText: 'Excluir' }))) return;
     try {
@@ -314,7 +317,7 @@ export async function renderClients() {
     const list = clients.filter((c) => !q || `${c.name} ${c.contact_name} ${c.address}`.toLowerCase().includes(q));
     fill(body, !clients.length
       ? h('div', { class: 'panel empty' }, h('p', null, 'Nenhum cliente cadastrado.'),
-        h('button', { class: 'btn', 'data-write': true, style: { marginTop: '12px' }, onclick: () => clientForm(null, reload) }, icon('plus'), 'Cadastrar cliente'))
+        h('button', { class: 'btn', 'data-write': 'agendamento', style: { marginTop: '12px' }, onclick: () => clientForm(null, reload) }, icon('plus'), 'Cadastrar cliente'))
       : h('div', { class: 'panel', style: { overflowX: 'auto' } },
         h('table', { class: 'table compact clickable' },
           h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', null, 'Contato'), h('th', null, 'Endereço'), h('th', { class: 'num' }, 'Última visita'), h('th', { class: 'num' }, 'Visitas'), h('th', null, ''))),
@@ -324,7 +327,7 @@ export async function renderClients() {
             h('td', null, h('div', { class: 'row' }, locBadge(c), h('span', { class: 'small muted ellipsis' }, c.address || '—'))),
             h('td', { class: 'num small' }, c.last_visit ? fmtDate(c.last_visit) : '—'),
             h('td', { class: 'num' }, c.appointments_count),
-            h('td', { class: 'num' }, h('button', { class: 'btn ghost sm', 'data-write': true, onclick: (e) => {
+            h('td', { class: 'num' }, h('button', { class: 'btn ghost sm', 'data-write': 'agendamento', onclick: (e) => {
               e.stopPropagation();
               openAppointment({ preset: { client_id: c.id } }, () => navigate('#/schedule'));
             } }, icon('plus'), 'Agendar'))))))));
@@ -335,7 +338,7 @@ export async function renderClients() {
       h('div', { class: 'grow' }, h('h1', null, 'Clientes'), h('p', { class: 'sub' }, 'Clique num cliente para ver visitas, veículos, equipamentos, scripts e custos. O endereço do cliente vira o local padrão das visitas.')),
       h('input', { class: 'input', type: 'search', placeholder: 'Buscar cliente…', style: { width: '200px' },
         oninput: debounce((e) => { q = e.target.value.trim().toLowerCase(); render(); }, 120) }),
-      h('button', { class: 'btn orange', 'data-write': true, onclick: () => clientForm(null, reload) }, icon('plus'), 'Novo cliente')),
+      h('button', { class: 'btn orange', 'data-write': 'agendamento', onclick: () => clientForm(null, reload) }, icon('plus'), 'Novo cliente')),
     body);
   render();
   return { el };

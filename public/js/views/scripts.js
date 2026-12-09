@@ -48,7 +48,7 @@ export async function renderScripts() {
       fill(listEl, h('div', { class: 'panel empty' },
         h('p', null, 'Nenhum script cadastrado ainda.'),
         h('p', { class: 'small', style: { margin: '6px 0 14px' } }, 'Cadastre a versão do script (ex.: ScriptHorizonte1.2), escolha o equipamento, envie o arquivo e, se quiser, marque os clientes que usam essa versão.'),
-        h('button', { class: 'btn', 'data-write': true, onclick: () => scriptForm() }, icon('plus'), 'Cadastrar primeiro script')));
+        h('button', { class: 'btn', 'data-write': 'suporte', onclick: () => scriptForm() }, icon('plus'), 'Cadastrar primeiro script')));
       return;
     }
     fill(listEl, h('div', { class: 'panel', style: { overflowX: 'auto' } },
@@ -78,7 +78,7 @@ export async function renderScripts() {
 
   function fileCell(s) {
     if (!s.has_file) {
-      return canEdit()
+      return canEdit('suporte')
         ? h('button', { class: 'file-chip empty', onclick: () => pickAndUpload(s) }, icon('plus'), 'Enviar arquivo')
         : h('span', { class: 'faint small' }, 'Sem arquivo');
     }
@@ -98,12 +98,12 @@ export async function renderScripts() {
     return [
       s.has_file && s.file_size <= PREVIEW_MAX && { icon: 'search', label: 'Ver conteúdo', onclick: () => preview(s) },
       s.has_file && { icon: 'download', label: 'Baixar arquivo', onclick: () => { location.href = `/api/scripts/${s.id}/file`; } },
-      canEdit() && s.has_file && '-',
-      canEdit() && { icon: 'edit', label: 'Editar / atribuir clientes', onclick: () => scriptForm(s) },
-      canEdit() && (!s.has_file || canReplace) && { icon: 'clip', label: s.has_file ? 'Substituir arquivo' : 'Enviar arquivo', onclick: () => pickAndUpload(s) },
+      canEdit('suporte') && s.has_file && '-',
+      canEdit('suporte') && { icon: 'edit', label: 'Editar / atribuir clientes', onclick: () => scriptForm(s) },
+      canEdit('suporte') && (!s.has_file || canReplace) && { icon: 'clip', label: s.has_file ? 'Substituir arquivo' : 'Enviar arquivo', onclick: () => pickAndUpload(s) },
       isAdmin() && s.has_file && { icon: 'trash', label: 'Remover arquivo', danger: true, onclick: () => removeFile(s) },
-      canDeleteOwned(s.created_by) && '-',
-      canDeleteOwned(s.created_by) && { icon: 'trash', label: 'Excluir script', danger: true, onclick: () => deleteScript(s) },
+      canDeleteOwned(s.created_by, 'suporte') && '-',
+      canDeleteOwned(s.created_by, 'suporte') && { icon: 'trash', label: 'Excluir script', danger: true, onclick: () => deleteScript(s) },
     ];
   }
 
@@ -248,7 +248,7 @@ export async function renderScripts() {
       h('div', { class: 'grow' },
         h('h1', null, 'Scripts'),
         h('p', { class: 'sub' }, 'Versões de script por equipamento, com o arquivo e os clientes que usam cada uma.')),
-      h('button', { class: 'btn orange', 'data-write': true, onclick: () => scriptForm() }, icon('plus'), 'Novo script')),
+      h('button', { class: 'btn orange', 'data-write': 'suporte', onclick: () => scriptForm() }, icon('plus'), 'Novo script')),
     h('div', { class: 'filters report-filters' },
       h('input', { class: 'input search', type: 'search', placeholder: 'Buscar script, cliente, arquivo…',
         oninput: debounce((e) => { q = e.target.value.trim().toLowerCase(); render(); }, 120) }),

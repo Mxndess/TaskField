@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { h, fill, icon, fmtRelative, openModal, confirmDialog, toast, toastError, copyWithFeedback } from '../dom.js';
 import { state } from '../app.js';
-import { ROLE_LABELS } from '../dom.js';
+import { profileLabel } from '../dom.js';
 
 // Ferramentas do MCP (src/mcp.js e src/mcp-schedule.js): [nome, o que faz, exemplo de pedido]
 const TOOLS = [
@@ -163,7 +163,7 @@ export async function renderIntegrations() {
         } catch (ex) { err.textContent = ex.message; }
       } },
       h('label', { class: 'field' }, h('span', null, 'Nome (para lembrar onde está sendo usado)'), input),
-      h('p', { class: 'faint small' }, `O token terá as mesmas permissões que você (${(ROLE_LABELS[state.user.role] || '').toLowerCase()}${state.user.role === 'viewer' ? ': a IA só poderá consultar' : ''}).`),
+      h('p', { class: 'faint small' }, `O token terá as mesmas permissões que você (${profileLabel(state.user)}): a IA só altera o que o seu perfil pode alterar${state.user.role !== 'admin' && !(state.user.sectors || []).includes('agendamento') ? ' e não vê valores em dinheiro' : ''}.`),
       err,
       h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn', type: 'submit' }, 'Gerar'))),
     });

@@ -1,7 +1,7 @@
 // Página do cliente: contato e local, indicadores e abas de visitas, veículos (placas), equipamentos/firmware, scripts e custos.
 import { api } from '../api.js';
 import { h, fill, icon, toastError, fmtDate, fmtSize } from '../dom.js';
-import { canEdit, navigate } from '../app.js';
+import { canEdit, canSeeMoney, navigate } from '../app.js';
 import { createMap, dot, loadLeaflet, routeLink } from '../map.js';
 import { fmtMoney, openAppointment, STATUS } from './schedule.js';
 import { clientForm } from './people.js';
@@ -22,6 +22,7 @@ export function whatsappLink(phone, text = '') {
 export async function renderClientPage(id) {
   let o = await api.get(`/api/clients/${id}/overview`);
   let tab = sessionStorage.getItem('client-tab') || 'visits';
+  if (tab === 'costs' && !canSeeMoney()) tab = 'visits';
   let showCanceled = false;
   let plateQuery = '';
   let map = null;
@@ -57,8 +58,8 @@ export async function renderClientPage(id) {
             mapsUrl && h('a', { href: mapsUrl, target: '_blank', rel: 'noopener', class: 'small', style: { marginLeft: '8px' } }, 'Ver no Google Maps'))),
         c.notes && h('p', { class: 'small muted client-notes' }, c.notes),
         h('div', { class: 'row', style: { gap: '8px', marginTop: '12px', flexWrap: 'wrap' } },
-          canEdit() && h('button', { class: 'btn orange sm', onclick: newVisit }, icon('plus'), 'Nova visita'),
-          canEdit() && h('button', { class: 'btn ghost sm', onclick: () => clientForm(c, reload) }, icon('edit'), 'Editar cliente'),
+          canEdit('agendamento') && h('button', { class: 'btn orange sm', onclick: newVisit }, icon('plus'), 'Nova visita'),
+          canEdit('agendamento') && h('button', { class: 'btn ghost sm', onclick: () => clientForm(c, reload) }, icon('edit'), 'Editar cliente'),
           h('a', { class: 'btn ghost sm', href: `/api/clients/${c.id}/visits.xlsx` }, icon('download'), 'Visitas em Excel'))),
       c.lat != null ? mapEl : h('div', { class: 'client-map empty-map faint small' }, icon('pin'), ' Sem localização no mapa')));
     if (c.lat != null) setTimeout(showMap, 0);
@@ -84,8 +85,8 @@ export async function renderClientPage(id) {
       h('div', { class: 'stat' }, h('small', null, 'Última visita'), h('b', null, k.last_visit ? fmtDate(k.last_visit) : '—'),
         k.pending ? h('span', { class: 'small warn-text' }, icon('alert'), ` ${k.pending} sem baixa`) : h('span', { class: 'faint small' }, 'concluída')),
       stat('Veículos atendidos', k.vehicles, 'placas diferentes'),
-      stat(`Gasto em ${k.year}`, fmtMoney(k.spent_year), k.unpaid ? `${fmtMoney(k.unpaid)} a pagar aos técnicos` : 'tudo pago'),
-      stat('Custo médio por visita', k.avg_per_visit == null ? '—' : fmtMoney(k.avg_per_visit), `em ${k.year}`)));
+      stat(`Gasto em ${k.year}`, fmtMoney(k.spent_year), !canSeeMoney() ? 'valores restritos' : k.unpaid ? `${fmtMoney(k.unpaid)} a pagar aos técnicos` : 'tudo pago'),
+      stat('Custo médio por visita', k.avg_per_visit == null && canSeeMoney() ? '—' : fmtMoney(k.avg_per_visit), `em ${k.year}`)));
   }
 
   // ---------- Abas ----------
@@ -94,8 +95,8 @@ export async function renderClientPage(id) {
     ['vehicles', 'Veículos', () => o.vehicles.length],
     ['equipment', 'Equipamentos e firmware', () => o.equipment.length || null],
     ['scripts', 'Scripts', () => o.scripts.length],
-    ['costs', 'Custos', null],
-  ];
+    canSeeMoney() && ['costs', 'Custos', null], // custos: só Agendamento e administradores
+  ].filter(Boolean);
   function renderTabs() {
     fill(tabsEl, TABS.map(([key, label, count]) => {
       const n = count?.();
@@ -112,7 +113,7 @@ export async function renderClientPage(id) {
     const upcoming = list.filter((a) => ['scheduled', 'confirmed'].includes(a.status) && a.date >= today).reverse();
     const history = list.filter((a) => !upcoming.includes(a));
     const canceledCount = o.appointments.filter((a) => a.status === 'canceled').length;
-    if (!o.appointments.length) return empty('Nenhuma visita para este cliente ainda.', canEdit() && h('button', { class: 'btn', style: { marginTop: '12px' }, onclick: newVisit }, icon('plus'), 'Agendar a primeira visita'));
+    if (!o.appointments.length) return empty('Nenhuma visita para este cliente ainda.', canEdit('agendamento') && h('button', { class: 'btn', style: { marginTop: '12px' }, onclick: newVisit }, icon('plus'), 'Agendar a primeira visita'));
     const table = (rows) => h('div', { style: { overflowX: 'auto' } }, h('table', { class: 'table compact clickable' },
       h('thead', null, h('tr', null, h('th', null, 'Data'), h('th', null, 'Serviços'), h('th', null, 'Técnico'), h('th', { class: 'hide-sm' }, 'Placas'), h('th', null, 'Status'), h('th', { class: 'num' }, 'Valor'))),
       h('tbody', null, rows.map((a) => h('tr', { class: a.status === 'canceled' ? 'inactive' : '', onclick: () => openVisit(a) },

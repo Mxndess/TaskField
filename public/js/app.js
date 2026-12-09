@@ -1,6 +1,6 @@
 // Ponto de entrada: autenticação, layout e roteamento por hash.
 import { api } from './api.js';
-import { h, clear, fill, icon, avatar, toastError, ROLE_LABELS } from './dom.js';
+import { h, clear, fill, icon, avatar, toastError, profileLabel } from './dom.js';
 import { renderLogin } from './views/login.js';
 import { renderHome, newBoardModal } from './views/home.js';
 import { renderTasks } from './views/tasks.js';
@@ -47,13 +47,21 @@ export async function refreshBoards() {
 
 export const navigate = (hash) => { location.hash = hash; };
 
-/** Pode criar/editar? (Visualizador é somente leitura.) */
-export const canEdit = () => state.user?.role !== 'viewer';
 export const isAdmin = () => state.user?.role === 'admin';
-/** Marca e materiais: administradores e a equipe de Marketing. */
-export const canEditBrand = () => isAdmin() || (state.user?.role === 'member' && !!state.user.marketing);
-/** Pode excluir algo criado por ownerId? (admin ou o próprio autor). */
-export const canDeleteOwned = (ownerId) => isAdmin() || (canEdit() && ownerId === state.user?.id);
+export const AREAS = ['suporte', 'agendamento', 'marketing'];
+/** Setores do usuário logado (administrador tem todos). */
+export const mySectors = () => (isAdmin() ? [...AREAS] : (state.user?.sectors || []));
+/**
+ * Pode alterar nesta área? 'quadros' (qualquer setor), 'suporte' (equipamentos, firmwares, scripts),
+ * 'agendamento' (técnicos, clientes, agenda) ou 'marketing' (marca e materiais). Administrador pode tudo.
+ */
+export const canEdit = (area = 'quadros') => isAdmin() || (area === 'quadros' ? mySectors().length > 0 : mySectors().includes(area));
+/** Valores em dinheiro: só Agendamento e administradores. */
+export const canSeeMoney = () => canEdit('agendamento');
+/** Marca e materiais: administradores e o setor de Marketing. */
+export const canEditBrand = () => canEdit('marketing');
+/** Pode excluir algo criado por ownerId? (admin, ou o próprio autor se for do setor responsável). */
+export const canDeleteOwned = (ownerId, area = 'quadros') => isAdmin() || (canEdit(area) && ownerId === state.user?.id);
 
 async function boot() {
   try {
@@ -85,7 +93,7 @@ function buildShell() {
       main));
   main.style.flex = '1';
   shell = { app, sidebar, main };
-  document.body.classList.toggle('viewer', !canEdit());
+  ['quadros', ...AREAS].forEach((a) => document.body.classList.toggle(`no-${a}`, !canEdit(a)));
   fill(root, app);
   renderSidebar();
 }
@@ -128,7 +136,7 @@ function renderSidebar() {
       avatar(state.user, 'lg'),
       h('a', { class: 'info', href: '#/profile', style: { color: 'inherit', textDecoration: 'none' } },
         h('div', { class: 'name' }, state.user.name),
-        h('div', { class: 'role' }, ROLE_LABELS[state.user.role] || state.user.role)),
+        h('div', { class: 'role' }, profileLabel(state.user))),
       h('button', { class: 'icon-btn', title: 'Sair', 'aria-label': 'Sair', onclick: logout }, icon('logout'))),
   );
 }

@@ -5,7 +5,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { join, normalize, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router, HttpError, sendJson } from './src/http.js';
-import { currentUser, canRequest, VIEWER_MESSAGE } from './src/auth.js';
+import { currentUser, accessError } from './src/auth.js';
 import authRoutes from './src/routes/auth.js';
 import userRoutes from './src/routes/users.js';
 import boardRoutes from './src/routes/boards.js';
@@ -103,7 +103,8 @@ const server = createServer(async (req, res) => {
     // Proteção CSRF só faz sentido para o cookie de sessão; tokens Bearer não são enviados automaticamente pelo navegador.
     if (req.method !== 'GET' && user?.via !== 'token' && !sameOrigin(req)) throw new HttpError(403, 'Origem não permitida.');
     if (!m.opts.public && !user) throw new HttpError(401, 'Faça login para continuar.');
-    if (!canRequest(user, req.method, pathname)) throw new HttpError(403, VIEWER_MESSAGE);
+    const denied = accessError(user, req.method, pathname);
+    if (denied) throw new HttpError(403, denied);
     const result = await m.handler({ req, res, params: m.params, query: url.searchParams, user });
     if (!res.headersSent && result !== undefined) sendJson(res, 200, result);
   } catch (err) {

@@ -2,7 +2,7 @@
 // e o formulário da visita com sugestão do técnico mais próximo e custo por km.
 import { api } from '../api.js';
 import { h, fill, icon, openModal, confirmDialog, toast, toastError, fmtDate, fmtRelative, todayISO } from '../dom.js';
-import { canEdit, canDeleteOwned, isAdmin } from '../app.js';
+import { canEdit, canDeleteOwned, isAdmin, canSeeMoney } from '../app.js';
 import { addressField, createMap, dot, loadLeaflet, routeLink } from '../map.js';
 import { techForm, clientForm, KIND } from './people.js';
 
@@ -61,7 +61,9 @@ export const UNITS = { vehicle: 'por veículo', visit: 'por visita' };
 const statusBadge = (s) => h('span', { class: `badge ${STATUS[s]?.cls || ''}` }, STATUS[s]?.label || s);
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-export const fmtMoney = (v) => (v == null || v === '' ? '—' : money.format(Number(v)));
+/** Valor em R$. Para quem não é do Agendamento nem administrador, os valores ficam ocultos ("******"). */
+export const MONEY_MASK = '******';
+export const fmtMoney = (v) => (!canSeeMoney() ? MONEY_MASK : v == null || v === '' ? '—' : money.format(Number(v)));
 const fmtKm = (km, source) => (km == null ? '—' : `${String(km).replace('.', ',')} km${source === 'straight' ? ' (linha reta)' : source === 'manual' ? ' (manual)' : ''}`);
 const fmtMin = (m) => (m == null ? null : m < 60 ? `~${m} min de carro` : `~${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')} de carro`);
 const timeRange = (a) => (a.start_time ? `${a.start_time}${a.end_time ? `–${a.end_time}` : ''}` : 'Dia todo');
@@ -128,7 +130,7 @@ export async function candidatesPanel({ lat, lng, date, start, end, exclude, rou
     h('span', { class: 'cand-rank' }, i + 1),
     h('div', { class: 'grow' },
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, h('b', null, c.name), h('span', { class: `badge ${KIND[c.kind]?.cls || ''}` }, KIND[c.kind]?.label)),
-      h('div', { class: 'small muted' }, [fmtKm(c.km, c.source), fmtMin(c.minutes), c.kind === 'own' && !c.price_per_km ? 'sem custo por km' : `${fmtMoney(c.price_per_km)}/km`, c.phone].filter(Boolean).join(' · ')),
+      h('div', { class: 'small muted' }, [fmtKm(c.km, c.source), fmtMin(c.minutes), !canSeeMoney() ? null : c.kind === 'own' && !c.price_per_km ? 'sem custo por km' : `${fmtMoney(c.price_per_km)}/km`, c.phone].filter(Boolean).join(' · ')),
       c.blocked?.length > 0 && h('div', { class: 'small warn-text' }, icon('lock'), ` Indisponível: ${c.blocked.join('; ')}`),
       c.kind !== 'own' && c.missing_services?.length > 0 && c.service_cost != null && h('div', { class: 'small warn-text' }, icon('alert'), ` Sem preço na tabela: ${c.missing_services.join(', ')}`),
       c.busy.length > 0 && h('div', { class: `small ${c.conflict ? 'warn-text' : 'faint'}` },
@@ -136,8 +138,8 @@ export async function candidatesPanel({ lat, lng, date, start, end, exclude, rou
         ` ${c.conflict ? 'Conflito de horário' : 'Já tem visita nesse dia'}: `,
         c.busy.map((b) => `${timeRange(b)} ${b.client_name || ''}`).join('; '))),
     h('div', { class: 'cand-cost' },
-      h('b', null, c.cost == null ? '—' : fmtMoney(c.cost)),
-      type
+      h('b', null, c.cost == null && canSeeMoney() ? '—' : fmtMoney(c.cost)),
+      !canSeeMoney() ? h('small', { class: 'faint' }, 'valores restritos') : type
         ? h('small', { class: 'faint' }, c.service_cost != null ? `serviço ${fmtMoney(c.service_cost)} + desloc. ${fmtMoney(c.travel_cost)}`
           : c.kind === 'own' ? `desloc. ${fmtMoney(c.travel_cost)}` : h('span', { class: 'warn-text' }, 'sem preço p/ esses serviços'))
         : h('small', { class: 'faint' }, `deslocamento, ${data.round_trip ? 'ida e volta' : 'só ida'}`)),
@@ -173,7 +175,8 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
       api.get('/api/technicians'), api.get('/api/clients'), api.get('/api/firmware/catalog'), loadServiceTypes(),
     ]);
   } catch (e) { toastError(e); return; }
-  const editable = canEdit();
+  const editable = canEdit('agendamento');
+  const money = canSeeMoney();
   const cur = a || { type: 'installation', status: 'scheduled', date: preset.date || todayISO(), start_time: '', end_time: '', vehicles: '', vehicles_count: 1,
     client_id: preset.client_id || null, technician_id: preset.technician_id || null, round_trip: 1, notes: '' };
 
@@ -218,12 +221,14 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
     .map((t) => [t.id, `${t.name} · ${t.kind === 'own' ? 'próprio' : fmtMoney(t.price_per_km) + '/km'}${t.lat == null ? ' · sem local' : ''}`])];
   const tech = sel(techOpts(), cur.technician_id, { onchange: () => onTechChange() });
   const ppk = inp(cur.price_per_km ?? '', { type: 'number', min: '0', step: '0.01', oninput: () => updateEstimate() });
+  if (!money) Object.assign(ppk, { type: 'text', value: '', placeholder: MONEY_MASK });
   const dist = inp(cur.distance_km ?? '', { type: 'number', min: '0', step: '0.1', oninput: () => { distDirty = true; distSource = 'manual'; distMinutes = null; updateEstimate(); } });
   let distMinutes = null;
   let distDirty = false;
   let distSource = cur.distance_source || null;
   const roundTrip = h('input', { type: 'checkbox', checked: cur.round_trip !== 0, onchange: () => updateEstimate() });
   const finalCost = inp(cur.final_cost ?? '', { type: 'number', min: '0', step: '0.01', placeholder: 'Valor combinado/pago' });
+  if (!money) Object.assign(finalCost, { type: 'text', value: '', placeholder: MONEY_MASK });
   const breakdownEl = h('div', { class: 'cost-breakdown small' });
 
   // ----- Serviços da visita (uma ou mais linhas) -----
@@ -252,6 +257,7 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
     l.prevKey = l.key.value;
     l.qty = inp(data.quantity ?? (Number(count.value) || 1), { type: 'number', min: '0', step: '1', 'aria-label': 'Quantidade', oninput: () => { l.qtyTouched = true; updateEstimate(); } });
     l.price = inp(data.unit_price ?? '', { type: 'number', min: '0', step: '0.01', placeholder: 'sem preço', 'aria-label': 'Valor unitário', oninput: () => updateEstimate() });
+    if (!money) Object.assign(l.price, { type: 'text', value: '', placeholder: MONEY_MASK });
     l.unit = sel(Object.entries(UNITS), data.unit || 'vehicle', { 'aria-label': 'Cobrança', onchange: () => { l.qty.disabled = l.unit.value === 'visit'; if (l.unit.value === 'visit') l.qty.value = 1; updateEstimate(); } });
     l.qty.disabled = l.unit.value === 'visit';
     l.subtotal = h('span', { class: 'svc-subtotal' });
@@ -276,7 +282,7 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
     if (data.unit_price === undefined) priceLine(l);
     return l;
   }
-  const addLineBtn = h('button', { type: 'button', class: 'btn ghost sm', 'data-write': true, onclick: () => { addLine({ service_key: ACTIVE_TYPES.find((t) => !lines.some((l) => l.key.value === t.key))?.key }); updateEstimate(); } },
+  const addLineBtn = h('button', { type: 'button', class: 'btn ghost sm', 'data-write': 'agendamento', onclick: () => { addLine({ service_key: ACTIVE_TYPES.find((t) => !lines.some((l) => l.key.value === t.key))?.key }); updateEstimate(); } },
     icon('plus'), 'Adicionar serviço');
   (cur.services?.length ? cur.services : [{ service_key: 'installation', quantity: Number(cur.vehicles_count) || 1 }]).forEach((d) => addLine(d));
   // Ao mudar a quantidade de veículos, acompanha nas linhas "por veículo" que não foram alteradas à mão.
@@ -304,13 +310,13 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
       if (c != null) service = (service || 0) + c;
       l.subtotal.textContent = c == null ? '—' : fmtMoney(c);
       const item = t?.service_prices?.[l.key.value];
-      l.hint.textContent = !t || l.price.value !== '' || t.kind === 'own' ? ''
+      l.hint.textContent = !money || !t || l.price.value !== '' || t.kind === 'own' ? ''
         : item ? '' : `${t.name} não tem preço para ${TYPES[l.key.value] || 'este serviço'}: informe o valor combinado.`;
       const diff = item && l.price.value !== '' && (Number(l.price.value) !== item.price || l.unit.value !== item.unit);
       l.el.classList.toggle('custom-price', !!diff);
       l.price.title = diff ? `Ajustado nesta visita. Tabela de ${t.name}: ${fmtMoney(item.price)} ${UNITS[item.unit]}` : '';
     }
-    estimateEl.textContent = travel == null && service == null ? '—' : fmtMoney((travel || 0) + (service || 0));
+    estimateEl.textContent = money && travel == null && service == null ? '—' : fmtMoney((travel || 0) + (service || 0));
     fill(breakdownEl,
       lines.map((l) => h('div', { class: 'row' }, h('span', { class: 'grow muted' },
         `${TYPES[l.key.value] || l.key.value}${l.unit.value === 'vehicle' ? ` × ${lineQty(l)}` : ' (por visita)'}`), h('span', null, fmtMoney(lineCost(l))))),
@@ -352,7 +358,7 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
 
   // Sugestão de técnicos
   const suggestBox = h('div');
-  const suggestBtn = h('button', { type: 'button', class: 'btn ghost sm', 'data-write': true, onclick: () => suggest() }, icon('search'), 'Sugerir técnicos pela distância');
+  const suggestBtn = h('button', { type: 'button', class: 'btn ghost sm', 'data-write': 'agendamento', onclick: () => suggest() }, icon('search'), 'Sugerir técnicos pela distância');
   async function suggest() {
     const p = addr.get();
     if (p.lat == null) { toastError(new Error('Localize o endereço da visita primeiro (botão "Localizar").')); return; }
@@ -433,7 +439,7 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
     title: a ? `${a.services_label || TYPES[a.type]} · ${a.client_name || 'sem cliente'}` : 'Novo agendamento',
     wide: true, autofocus: false, body: form,
     footer: [
-      a && canDeleteOwned(a.created_by) && h('button', { class: 'btn danger', type: 'button', style: { marginRight: 'auto' }, onclick: del }, icon('trash'), 'Excluir'),
+      a && canDeleteOwned(a.created_by, 'agendamento') && h('button', { class: 'btn danger', type: 'button', style: { marginRight: 'auto' }, onclick: del }, icon('trash'), 'Excluir'),
       a && h('span', { class: 'faint small', style: { marginRight: 'auto' } }, `Criado por ${a.created_by_name || '—'}`),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => m.close() }, editable ? 'Cancelar' : 'Fechar'),
       editable && saveBtn,
@@ -507,7 +513,7 @@ export function blockDetails(b, onChanged) {
       b.notes && h('div', { class: 'kv' }, h('span', { class: 'faint' }, 'Observação'), h('span', null, b.notes)),
       h('div', { class: 'kv' }, h('span', { class: 'faint' }, 'Cadastrado por'), h('span', null, b.created_by_name || '—'))),
     footer: [
-      canEdit() && h('button', { class: 'btn danger', style: { marginRight: 'auto' }, onclick: async () => {
+      canEdit('agendamento') && h('button', { class: 'btn danger', style: { marginRight: 'auto' }, onclick: async () => {
         if (!(await confirmDialog(`Remover a indisponibilidade de ${b.technician_name} (${blockPeriod(b)})? O técnico volta a poder ser agendado nesse período.`, { okText: 'Remover' }))) return;
         try { await api.del(`/api/technician-blocks/${b.id}`); toast('Indisponibilidade removida.'); m.close(); onChanged?.(); } catch (e) { toastError(e); }
       } }, icon('trash'), 'Remover'),
@@ -626,7 +632,7 @@ export async function renderSchedule() {
   function chip(a) {
     const el = h('div', {
       class: `appt-chip ${typeClass(a.type)} s-${a.status}${a.conflicts.length ? ' conflict' : ''}${a.overdue ? ' overdue' : ''}`,
-      draggable: canEdit() ? 'true' : null, tabindex: '0', role: 'button',
+      draggable: canEdit('agendamento') ? 'true' : null, tabindex: '0', role: 'button',
       title: `${a.services_label} · ${STATUS[a.status]?.label || a.status}${a.overdue ? ' · SEM BAIXA: o horário já passou, marque Concluído ou Cancelado' : ''}${a.conflicts.length ? ' · CONFLITO DE HORÁRIO' : ''}\n${a.address || ''}`,
       onclick: () => openAppointment({ id: a.id }, reload),
       onkeydown: (e) => { if (e.key === 'Enter') openAppointment({ id: a.id }, reload); },
@@ -659,7 +665,7 @@ export async function renderSchedule() {
       const dayBlocks = row.id ? blocks.filter((b) => b.technician_id === row.id && blockApplies(b, day)) : [];
       const fullDay = dayBlocks.some((b) => !b.start_time);
       const el = h('div', { class: `sched-cell${day === today ? ' today' : ''}${fullDay ? ' blocked' : dayBlocks.length ? ' part-blocked' : ''}`,
-        ondragover: (e) => { if (canEdit()) { e.preventDefault(); el.classList.add('over'); } },
+        ondragover: (e) => { if (canEdit('agendamento')) { e.preventDefault(); el.classList.add('over'); } },
         ondragleave: () => el.classList.remove('over'),
         ondrop: async (e) => {
           e.preventDefault();
@@ -678,7 +684,7 @@ export async function renderSchedule() {
       }, dayBlocks.map((b) => h('button', { class: 'block-tag', title: `${b.label} · clique para ver ou remover`, onclick: () => blockDetails(b, render) },
         icon('lock'), h('span', null, b.start_time ? `${b.start_time}–${b.end_time} ${BLOCK_REASONS[b.reason]}` : BLOCK_REASONS[b.reason]))),
       items.map(chip),
-      canEdit() && h('button', { class: 'cell-add', 'aria-label': 'Agendar aqui', title: 'Agendar aqui',
+      canEdit('agendamento') && h('button', { class: 'cell-add', 'aria-label': 'Agendar aqui', title: 'Agendar aqui',
         onclick: () => openAppointment({ preset: { technician_id: row.id, date: day } }, reload) }, icon('plus')));
       return el;
     };
@@ -694,7 +700,7 @@ export async function renderSchedule() {
         pending.length > 0 && h('button', { class: 'badge red badge-btn', title: 'Visitas com horário já passado que ainda não foram marcadas como Concluído ou Cancelado',
           onclick: () => { ui.tab = 'list'; ui.status = 'pending'; render(); } }, icon('clock'), ` ${pending.length} sem baixa`),
         h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: !!ui.showCanceled, onchange: (e) => { ui.showCanceled = e.target.checked; render(); } }), 'Mostrar cancelados'),
-        h('button', { class: 'btn ghost sm', 'data-write': true, onclick: () => blockForm({}, techs, render) }, icon('lock'), 'Indisponibilidade')),
+        h('button', { class: 'btn ghost sm', 'data-write': 'agendamento', onclick: () => blockForm({}, techs, render) }, icon('lock'), 'Indisponibilidade')),
       !techs.length && h('div', { class: 'alert-box info' }, icon('user'), 'Cadastre os técnicos (com endereço base e valor por km) para usar a agenda e a sugestão por distância. ',
         h('a', { href: '#/technicians' }, 'Ir para Técnicos')),
       h('div', { class: 'sched-scroll' },
@@ -758,7 +764,7 @@ export async function renderSchedule() {
     return h('div', { class: 'stack' },
       h('div', { class: 'sched-toolbar' },
         h('span', { class: 'grow small muted' }, 'Folgas, férias e outros períodos em que o técnico não pode ser agendado (atuais e futuros).'),
-        h('button', { class: 'btn sm', 'data-write': true, onclick: () => blockForm({}, techs, render) }, icon('plus'), 'Nova indisponibilidade')),
+        h('button', { class: 'btn sm', 'data-write': 'agendamento', onclick: () => blockForm({}, techs, render) }, icon('plus'), 'Nova indisponibilidade')),
       blocks.length ? h('div', { class: 'panel', style: { overflowX: 'auto' } },
         h('table', { class: 'table compact clickable' },
           h('thead', null, h('tr', null, h('th', null, 'Técnico'), h('th', null, 'Motivo'), h('th', null, 'Quando'), h('th', null, 'Observação'), h('th', null, 'Cadastrado por'))),
@@ -799,7 +805,7 @@ export async function renderSchedule() {
           h('h3', { class: 'grow' }, g.technician_name, ' ', h('span', { class: `badge ${KIND[g.technician_kind]?.cls || ''}` }, KIND[g.technician_kind]?.label)),
           h('span', { class: 'small muted' }, `${g.visits} visita(s) · serviços ${fmtMoney(g.service)} · deslocamento ${fmtMoney(g.travel)} (${String(g.km).replace('.', ',')} km)${Math.abs(g.adjust) >= 0.01 ? ` · ajustes ${fmtMoney(g.adjust)}` : ''}`),
           h('b', null, fmtMoney(g.total)),
-          g.unpaid > 0 ? h('button', { class: 'btn sm', 'data-write': true, onclick: () => payAll(g) }, icon('check'), `Pagar ${fmtMoney(g.unpaid)}`)
+          g.unpaid > 0 ? h('button', { class: 'btn sm', 'data-write': 'agendamento', onclick: () => payAll(g) }, icon('check'), `Pagar ${fmtMoney(g.unpaid)}`)
             : h('span', { class: 'badge green' }, 'tudo pago')),
         g.missing_cost > 0 && h('p', { class: 'small warn-text', style: { padding: '8px 20px 0' } }, icon('alert'), ` ${g.missing_cost} visita(s) sem custo (falta distância ou valor por km).`),
         h('div', { style: { overflowX: 'auto' } }, h('table', { class: 'table compact clickable' },
@@ -816,7 +822,8 @@ export async function renderSchedule() {
 
   async function render() {
     const tabBtn = (key, label) => h('button', { class: `tab${ui.tab === key ? ' active' : ''}`, onclick: () => { ui.tab = key; render(); } }, label);
-    fill(tabsEl, tabBtn('agenda', 'Agenda da semana'), tabBtn('list', 'Lista'), tabBtn('blocks', 'Indisponibilidades'), tabBtn('closing', 'Fechamento mensal'));
+    if (!canSeeMoney() && ui.tab === 'closing') ui.tab = 'agenda'; // fechamento: só Agendamento e administradores
+    fill(tabsEl, tabBtn('agenda', 'Agenda da semana'), tabBtn('list', 'Lista'), tabBtn('blocks', 'Indisponibilidades'), canSeeMoney() && tabBtn('closing', 'Fechamento mensal'));
     try {
       techs = (await api.get('/api/technicians')).technicians;
       const view = ui.tab === 'agenda' ? await agendaView() : ui.tab === 'list' ? await listView() : ui.tab === 'blocks' ? await blocksView() : await closingView();
@@ -830,7 +837,7 @@ export async function renderSchedule() {
         h('p', { class: 'sub' }, 'Instalações e manutenções em campo: quem vai, quando, quanto custa.')),
       h('a', { class: 'btn ghost', href: '#/technicians' }, icon('user'), 'Técnicos'),
       h('a', { class: 'btn ghost', href: '#/clients' }, icon('users'), 'Clientes'),
-      h('button', { class: 'btn orange', 'data-write': true, onclick: () => openAppointment({ preset: { date: ui.week > todayISO() ? ui.week : todayISO() } }, reload) }, icon('plus'), 'Novo agendamento')),
+      h('button', { class: 'btn orange', 'data-write': 'agendamento', onclick: () => openAppointment({ preset: { date: ui.week > todayISO() ? ui.week : todayISO() } }, reload) }, icon('plus'), 'Novo agendamento')),
     tabsEl, contentEl);
   await render();
   return { el };
