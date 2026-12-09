@@ -41,6 +41,7 @@ const TOOLS = [
     ['create_technician', 'Cadastra técnico (endereço é localizado no mapa)', 'Cadastra o técnico João, terceirizado, R$ 1,50/km'],
     ['update_technician', 'Altera dados, endereço, valor por km, tabela de preços ou desativa', 'Muda a retirada da Juliana para R$ 95 por visita'],
     ['list_clients', 'Clientes com contato, endereço, visitas e última visita', 'Quando foi a última visita na Frota Viva?'],
+    ['client_overview', 'Tudo de um cliente: visitas, placas, firmware instalado, scripts e custos', 'O que já foi feito no veículo ABC1D23 da Transportadora Horizonte?'],
     ['create_client', 'Cadastra cliente (endereço é localizado no mapa)', 'Cadastra o cliente Transportes X na Av. Paulista, 1000'],
     ['update_client', 'Altera dados, endereço ou desativa', 'O contato da Transportadora Horizonte agora é a Maria'],
     ['list_service_types', 'Tipos de serviço das visitas', 'Quais serviços existem?'],

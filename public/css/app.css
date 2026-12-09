@@ -822,3 +822,20 @@ fieldset.readonly { border: 0; margin: 0; padding: 0; min-width: 0; display: con
 
 /* Integração com IA: lista de comandos */
 .ai-tools .ai-group td { background: var(--deep); color: var(--orange); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; padding-top: 14px; }
+
+/* Página do cliente */
+.client-head { display: grid; grid-template-columns: 1fr 340px; gap: 18px; padding: 20px; margin-bottom: 18px; align-items: start; }
+.client-contact { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; color: var(--mute); font-size: .88rem; align-items: center; }
+.client-contact svg { width: 15px; height: 15px; vertical-align: -2px; }
+.client-notes { white-space: pre-wrap; margin: 10px 0 0; }
+.client-map { height: 170px; margin: 0; }
+.empty-map { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--line); border-radius: var(--r-lg); }
+.client-kpis { margin-bottom: 18px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.client-kpis .stat b { font-size: 1.25rem; }
+.equip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.plate-history { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 4px 16px; border-left: 2px solid var(--line); }
+.plate-line { gap: 10px; padding: 5px 6px; border-radius: var(--r-sm); cursor: pointer; }
+.plate-line:hover { background: var(--blue-soft); }
+.plate-detail td { background: var(--deep); }
+.total-row td { border-top: 1px solid var(--line-strong); font-weight: 600; }
+@media (max-width: 800px) { .client-head { grid-template-columns: 1fr; } }

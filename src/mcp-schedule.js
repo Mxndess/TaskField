@@ -105,6 +105,23 @@ export function scheduleTools(tool, { invoke, S, str, strOrNum, date, toolFail, 
         .map(clientOut);
     }, true);
 
+  tool('client_overview', 'Visão completa de um cliente: indicadores do ano, próximas visitas e histórico, placas atendidas (com o último serviço de cada uma), equipamentos e versão de firmware instalada (e se está desatualizada), scripts e custos por mês e por técnico.',
+    S({ client: strOrNum('Cliente (nome ou id)'), plate: str('Filtrar o histórico de uma placa (opcional)') }, ['client']), async (a, u) => {
+      const o = await invoke(u, 'GET', `/api/clients/${resolveClient(a.client).id}/overview`);
+      const plate = a.plate ? String(a.plate).replace(/[^A-Z0-9]/gi, '').toUpperCase() : null;
+      const vehicles = o.vehicles.filter((v) => !plate || v.plate.includes(plate));
+      return clean({
+        client: clientOut({ ...o.client, appointments_count: o.appointments.filter((x) => x.status !== 'canceled').length, last_visit: o.kpis.last_visit }),
+        indicators: o.kpis,
+        appointments: plate ? undefined : o.appointments.slice(0, 40).map(apptShort),
+        vehicles: vehicles.slice(0, plate ? 50 : 100).map((v) => clean({ plate: v.plate, visits: plate ? v.visits : v.visits.length, last: plate ? undefined : v.last })),
+        equipment: o.equipment.map((m) => clean({ model: m.model, installed: m.installed && `${m.installed.version} em ${m.installed.date}`, current: m.current, outdated: m.outdated || undefined, visits: m.visits })),
+        field_updates: o.field_updates.slice(0, 20).map((f) => `${f.update_date} ${f.model_name} ${f.from_version ? f.from_version + ' → ' : ''}${f.version_text} (${f.quantity ?? '?'} un.)`),
+        scripts: o.scripts.map((x) => `${x.model_name} · ${x.name}${x.assigned ? '' : ' (genérico)'}`),
+        costs: o.costs,
+      });
+    }, true);
+
   tool('list_technicians', 'Lista os técnicos (próprios e terceirizados) com endereço base, valor por km, tabela de preços e próxima visita.',
     S({ query: str('Texto no nome (opcional)'), include_inactive: bool('Incluir desativados (padrão: não)') }), async (a, u) => {
       const q = norm(a.query);

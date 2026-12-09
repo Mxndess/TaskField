@@ -15,6 +15,7 @@ import { renderTrash } from './views/trash.js';
 import { renderArchived } from './views/archived.js';
 import { renderSchedule } from './views/schedule.js';
 import { renderTechnicians, renderClients } from './views/people.js';
+import { renderClientPage } from './views/client.js';
 import { openShareDialog } from './views/share.js';
 import { renderScripts } from './views/scripts.js';
 
@@ -89,7 +90,7 @@ function buildShell() {
 function renderSidebar() {
   const { sidebar } = shell;
   const hash = location.hash || '#/';
-  const link = (href, ico, label, extra) => h('a', { class: `nav-link${hash === href ? ' active' : ''}`, href }, icon(ico), h('span', { class: 'label' }, label), extra);
+  const link = (href, ico, label, extra) => h('a', { class: `nav-link${hash === href || (href !== '#/' && hash.startsWith(href + '/')) ? ' active' : ''}`, href }, icon(ico), h('span', { class: 'label' }, label), extra);
 
   fill(sidebar, 
     h('a', { class: 'brand', href: '#/' }, h('img', { src: '/img/logo-taskfield.svg', alt: 'TaskField' })),
@@ -163,6 +164,7 @@ async function route() {
     else if (hash === '#/schedule') view = await renderSchedule();
     else if (hash === '#/technicians') view = await renderTechnicians();
     else if (hash === '#/clients') view = await renderClients();
+    else if ((m = hash.match(/^#\/clients\/(\d+)$/))) view = await renderClientPage(Number(m[1]));
     else if (hash === '#/calendar') view = await renderCalendar();
     else if (hash === '#/reports') view = await renderReports();
     else if (hash === '#/integrations') view = await renderIntegrations();

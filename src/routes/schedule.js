@@ -395,6 +395,121 @@ function saveAppointment(next, cur, user, registerFw) {
   });
 }
 
+// ---------- Página do cliente ----------
+/** Placas brasileiras (antiga AAA9999 e Mercosul AAA9A99) citadas no campo "Placas" da visita. */
+export function platesOf(text) {
+  const out = [];
+  for (const raw of String(text || '').toUpperCase().split(/[\s,;/]+/)) {
+    const p = raw.replace(/[^A-Z0-9]/g, '');
+    if (/^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(p) && !out.includes(p)) out.push(p);
+  }
+  return out;
+}
+
+const valueOf = (a) => a.final_cost ?? a.estimated_cost;
+
+/** Tudo de um cliente: visitas, indicadores, placas, equipamentos/firmware, scripts e custos. */
+export function clientOverview(clientId) {
+  const client = getClient(clientId);
+  const now = new Date();
+  const today = now.toLocaleDateString('sv-SE');
+  const year = today.slice(0, 4);
+  const appts = withServices(db.prepare(`${APPT_SELECT} WHERE a.client_id = ? ORDER BY a.date DESC, a.start_time IS NULL, a.start_time DESC, a.id DESC`).all(client.id))
+    .map((a) => ({ ...a, overdue: isOverdue(a, now), plates: platesOf(a.vehicles) }));
+  const active = appts.filter((a) => a.status !== 'canceled');
+  const counted = appts.filter((a) => a.status === 'done' || a.paid_at); // mesma regra do fechamento
+
+  // Indicadores
+  const inYear = (a) => a.date.startsWith(year);
+  const upcoming = active.filter((a) => ['scheduled', 'confirmed'].includes(a.status) && a.date >= today).sort((x, y) => (x.date + (x.start_time || '')).localeCompare(y.date + (y.start_time || '')));
+  const yearCounted = counted.filter(inYear);
+  const spentYear = round2(yearCounted.reduce((s, a) => s + (valueOf(a) || 0), 0));
+  const allPlates = new Set(active.flatMap((a) => a.plates));
+  const kpis = {
+    year,
+    visits_year: active.filter(inYear).length,
+    done_year: active.filter((a) => inYear(a) && a.status === 'done').length,
+    next: upcoming[0] ? { id: upcoming[0].id, date: upcoming[0].date, start_time: upcoming[0].start_time } : null,
+    last_visit: active.find((a) => a.status === 'done')?.date || null,
+    vehicles: allPlates.size,
+    spent_year: spentYear,
+    avg_per_visit: yearCounted.length ? round2(spentYear / yearCounted.length) : null,
+    unpaid: round2(counted.filter((a) => !a.paid_at).reduce((s, a) => s + (valueOf(a) || 0), 0)),
+    pending: active.filter((a) => a.overdue).length,
+  };
+
+  // Veículos: cada placa com o histórico de visitas (mais recente primeiro)
+  const byPlate = new Map();
+  for (const a of active) {
+    for (const p of a.plates) {
+      if (!byPlate.has(p)) byPlate.set(p, []);
+      byPlate.get(p).push({ id: a.id, date: a.date, status: a.status, services: a.services_label, technician: a.technician_name,
+        equipment: a.model_name ? `${a.model_name}${a.version_text ? ' ' + a.version_text : ''}` : null });
+    }
+  }
+  const vehicles = [...byPlate.entries()].map(([plate, visits]) => ({ plate, visits, last: visits[0] }))
+    .sort((x, y) => y.last.date.localeCompare(x.last.date) || x.plate.localeCompare(y.plate));
+  const withoutPlates = active.filter((a) => !a.plates.length && a.vehicles_count > 0).length;
+
+  // Equipamentos e firmware: modelos citados nas visitas + versão atual do modelo
+  const models = new Map();
+  for (const a of [...active].reverse()) { // da mais antiga para a mais recente
+    if (!a.model_id) continue;
+    if (!models.has(a.model_id)) models.set(a.model_id, { model_id: a.model_id, model: a.model_name, visits: 0, vehicles: 0, installed: null, history: [] });
+    const m = models.get(a.model_id);
+    m.visits += 1;
+    m.vehicles += a.vehicles_count || 0;
+    if (a.version_id) {
+      m.history.unshift({ id: a.id, date: a.date, version: a.version_text, status: a.status, vehicles: a.vehicles_count });
+      if (a.status === 'done') m.installed = { version: a.version_text, version_id: a.version_id, date: a.date };
+    }
+  }
+  const currentOf = db.prepare('SELECT id, version FROM firmware_versions WHERE model_id = ? AND is_current = 1 AND deleted_at IS NULL');
+  const equipment = [...models.values()].map((m) => {
+    const cur = currentOf.get(m.model_id);
+    return { ...m, current: cur?.version || null, outdated: !!(cur && m.installed && cur.id !== m.installed.version_id) };
+  });
+  // Registros manuais em "Atualizações em campo" que citam o cliente
+  const fieldUpdates = db.prepare(`SELECT f.id, f.update_date, f.version_text, f.from_version, f.target, f.quantity, f.notes, m.name AS model_name, m.id AS model_id
+    FROM firmware_updates f JOIN equipment_models m ON m.id = f.model_id
+    WHERE m.deleted_at IS NULL AND f.target LIKE ? COLLATE NOCASE ORDER BY f.update_date DESC, f.id DESC LIMIT 200`).all(`${client.name}%`);
+
+  // Scripts: os atribuídos ao cliente e os genéricos dos equipamentos que ele usa
+  const modelIds = [...new Set([...equipment.map((e) => e.model_id), ...fieldUpdates.map((f) => f.model_id)])];
+  const scripts = db.prepare(`SELECT s.id, s.name, s.notes, s.file_name, s.file_size, s.file_stored IS NOT NULL AS has_file, s.created_at, m.name AS model_name, s.model_id,
+      EXISTS (SELECT 1 FROM script_clients sc WHERE sc.script_id = s.id AND sc.client_id = ?) AS assigned,
+      NOT EXISTS (SELECT 1 FROM script_clients sc WHERE sc.script_id = s.id) AS generic
+    FROM equipment_scripts s JOIN equipment_models m ON m.id = s.model_id
+    WHERE s.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY m.name COLLATE NOCASE, s.created_at DESC`).all(client.id)
+    .filter((s) => s.assigned || (s.generic && modelIds.includes(s.model_id)))
+    .map((s) => ({ ...s, has_file: !!s.has_file, assigned: !!s.assigned, generic: !!s.generic }));
+
+  // Custos: visitas concluídas ou pagas, por mês e por técnico
+  const sumUp = (list) => ({
+    visits: list.length,
+    service: round2(list.reduce((s, a) => s + (a.service_cost || 0), 0)),
+    travel: round2(list.reduce((s, a) => s + (a.travel_cost || 0), 0)),
+    total: round2(list.reduce((s, a) => s + (valueOf(a) || 0), 0)),
+    paid: round2(list.filter((a) => a.paid_at).reduce((s, a) => s + (valueOf(a) || 0), 0)),
+    unpaid: round2(list.filter((a) => !a.paid_at).reduce((s, a) => s + (valueOf(a) || 0), 0)),
+  });
+  const group = (keyFn) => {
+    const g = new Map();
+    for (const a of counted) { const k = keyFn(a); if (!g.has(k)) g.set(k, []); g.get(k).push(a); }
+    return g;
+  };
+  const byMonth = [...group((a) => a.date.slice(0, 7)).entries()].map(([month, l]) => ({ month, ...sumUp(l) })).sort((x, y) => y.month.localeCompare(x.month));
+  const byTech = [...group((a) => a.technician_name || 'Sem técnico').entries()].map(([technician, l]) => ({ technician, ...sumUp(l) })).sort((x, y) => y.total - x.total);
+
+  return {
+    client, kpis,
+    appointments: appts.map(({ plates, ...a }) => ({ ...a, plates })),
+    vehicles, without_plates: withoutPlates,
+    equipment, field_updates: fieldUpdates, scripts,
+    costs: { total: sumUp(counted), by_month: byMonth, by_technician: byTech },
+  };
+}
+
 const withConflicts = (a) => ({ ...a, conflicts: conflictsOf(a) });
 
 const monthRange = (month) => {
@@ -522,6 +637,39 @@ export default function register(r) {
         (SELECT MAX(a.date) FROM appointments a WHERE a.client_id = c.id AND a.status = 'done') AS last_visit
       FROM clients c ORDER BY c.active DESC, c.name COLLATE NOCASE`).all(),
   }));
+
+  r.get('/api/clients/:id/overview', ({ params }) => clientOverview(intId(params.id)));
+
+  // Visitas do cliente em Excel.
+  r.get('/api/clients/:id/visits.xlsx', ({ params, res }) => {
+    const o = clientOverview(intId(params.id));
+    const STATUS_LABEL = { scheduled: 'Agendado', confirmed: 'Confirmado', done: 'Concluído', canceled: 'Cancelado' };
+    const buf = buildXlsx([{
+      name: 'Visitas',
+      title: `Visitas — ${o.client.name}`,
+      totals: true,
+      columns: [
+        { header: 'Data', type: 'date', width: 11 }, { header: 'Horário', width: 12 }, { header: 'Status', width: 12 },
+        { header: 'Técnico', width: 24 }, { header: 'Serviços', width: 30 }, { header: 'Placas', width: 26 }, { header: 'Veículos', type: 'int', width: 9 },
+        { header: 'Equipamento', width: 22 }, { header: 'Km (só ida)', type: 'decimal', width: 11, sum: false },
+        { header: 'Serviços (R$)', type: 'money', width: 13 }, { header: 'Deslocamento (R$)', type: 'money', width: 15 },
+        { header: 'Valor considerado', type: 'money', width: 15 }, { header: 'Pago em', type: 'date', width: 11 }, { header: 'Observações', width: 40 },
+      ],
+      rows: o.appointments.map((a) => [
+        a.date, a.start_time ? `${a.start_time}${a.end_time ? '–' + a.end_time : ''}` : 'Dia todo', STATUS_LABEL[a.status] || a.status,
+        a.technician_name || '', a.services_label, a.plates.join(', ') || a.vehicles, a.vehicles_count,
+        a.model_name ? `${a.model_name}${a.version_text ? ' ' + a.version_text : ''}` : '', a.distance_km,
+        a.status === 'canceled' ? null : a.service_cost, a.status === 'canceled' ? null : a.travel_cost,
+        a.status === 'canceled' ? null : valueOf(a), a.paid_at, a.notes,
+      ]),
+    }]);
+    const safe = o.client.name.normalize('NFD').replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'cliente';
+    res.writeHead(200, {
+      'Content-Type': XLSX_MIME, 'Content-Length': buf.length,
+      'Content-Disposition': `attachment; filename="visitas-${safe}.xlsx"`, 'Cache-Control': 'no-store',
+    });
+    res.end(buf);
+  });
 
   r.post('/api/clients', async ({ req, user }) => {
     const p = clientPayload(await readJson(req), false);

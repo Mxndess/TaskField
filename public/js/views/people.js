@@ -318,7 +318,7 @@ export async function renderClients() {
       : h('div', { class: 'panel', style: { overflowX: 'auto' } },
         h('table', { class: 'table compact clickable' },
           h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', null, 'Contato'), h('th', null, 'Endereço'), h('th', { class: 'num' }, 'Última visita'), h('th', { class: 'num' }, 'Visitas'), h('th', null, ''))),
-          h('tbody', null, list.map((c) => h('tr', { class: c.active ? '' : 'inactive', onclick: () => clientForm(c, reload) },
+          h('tbody', null, list.map((c) => h('tr', { class: c.active ? '' : 'inactive', onclick: () => navigate(`#/clients/${c.id}`), title: 'Abrir a página do cliente' },
             h('td', null, h('b', null, c.name)),
             h('td', { class: 'small' }, [c.contact_name, c.phone].filter(Boolean).join(' · ') || '—'),
             h('td', null, h('div', { class: 'row' }, locBadge(c), h('span', { class: 'small muted ellipsis' }, c.address || '—'))),
@@ -332,7 +332,7 @@ export async function renderClients() {
 
   const el = h('div', { class: 'page' },
     h('div', { class: 'page-head' },
-      h('div', { class: 'grow' }, h('h1', null, 'Clientes'), h('p', { class: 'sub' }, 'O endereço do cliente vira o local padrão das visitas.')),
+      h('div', { class: 'grow' }, h('h1', null, 'Clientes'), h('p', { class: 'sub' }, 'Clique num cliente para ver visitas, veículos, equipamentos, scripts e custos. O endereço do cliente vira o local padrão das visitas.')),
       h('input', { class: 'input', type: 'search', placeholder: 'Buscar cliente…', style: { width: '200px' },
         oninput: debounce((e) => { q = e.target.value.trim().toLowerCase(); render(); }, 120) }),
       h('button', { class: 'btn orange', 'data-write': true, onclick: () => clientForm(null, reload) }, icon('plus'), 'Novo cliente')),
