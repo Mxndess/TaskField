@@ -143,6 +143,8 @@ Como funciona:
 - **Porta de sempre (3000):** continua em `http://` para a rede do escritório.
 - O certificado vale 90 dias e é renovado sozinho quando faltam 30. A troca acontece sem reiniciar e sem derrubar ninguém. Se a renovação falhar, o Planner tenta de novo a cada 3 horas e mostra o motivo na tela.
 - O certificado e a chave ficam em `dataDir/tls/`. A conta do Let's Encrypt fica no banco.
+- **Porta pública diferente (ex.: 8443):** se a operadora bloquear as portas 443 e 80, informe outra porta no campo **porta** do painel e encaminhe no roteador essa porta externa para a 443 do PC. O endereço passa a ser `https://planner.suaempresa.com.br:8443`. Nesse caso a conferência precisa ser pelo DNS (abaixo).
+- **Conferência pelo DNS (`dns-01`, cPanel):** no painel, informe o endereço do cPanel, o usuário e um token criado em **cPanel → Segurança → Gerenciar tokens de API**, e clique em **Testar**. Na emissão, o Planner cria `_acme-challenge.<endereço>` na Zona de DNS, espera aparecer nos servidores DNS do domínio e apaga depois. Nenhum outro registro é tocado e nenhuma porta precisa estar aberta. O token fica só no banco do servidor e nunca volta para a tela.
 - As portas podem ser trocadas com `httpsPort` e `acmePort` no `planner.config.json`, ou com as variáveis `HTTPS_PORT` e `ACME_HTTP_PORT`. O Let's Encrypt sempre confere pelas portas externas 443 e 80; se mudar as portas internas, encaminhe no roteador as externas para elas.
 
 ## Segurança para acesso pela internet

@@ -27,7 +27,7 @@ Built with **plain HTML, CSS and JavaScript** on the front end and a **zero-depe
 - **Real-time updates**: Server-Sent Events push only the change topic (never data) to open browsers; each screen refetches with the viewer's permissions, keeping filters and scroll, and waits while a dialog, drag or edit is in progress
 - **Day dashboard**: today's visits, visits missing check-off, my tasks, team overdue, amount owed to technicians and tomorrow's alerts
 - **Safety**: 30-day trash with restore, archived boards, automatic consistent SQLite backups
-- **Built-in HTTPS**: an admin enters the public hostname and the app obtains and renews a free Let's Encrypt certificate by itself (ACME tls-alpn-01 on port 443, so it works even when the ISP blocks port 80, with http-01 as fallback), serving HTTPS on 443 and redirecting port 80, with no reverse proxy or extra software. The plain-HTTP port keeps working on the office network
+- **Built-in HTTPS**: an admin enters the public hostname and the app obtains and renews a free Let's Encrypt certificate by itself (ACME dns-01 through the cPanel API when configured, so it works even when the ISP blocks ports 80 and 443 and the app is published on an alternative port such as 8443; otherwise tls-alpn-01 on port 443 with http-01 as fallback), serving HTTPS on 443 and redirecting port 80, with no reverse proxy or extra software. The plain-HTTP port keeps working on the office network
 - **Internet hardening**: login lockout per IP and per account, Secure cookies and HSTS over HTTPS, optional trusted-proxy mode, and a request handler that a malformed URL can't crash
 - **Easy operations on Windows**: one-click export/import to move the server to another PC (with a lock so data never splits), auto-start as a Windows task, and in-app **self-update** from GitHub (backup, fast-forward, automatic restart)
 
@@ -69,7 +69,7 @@ Maps, geocoding and routing use free public services (OpenStreetMap tiles proxie
 - **SQLite** via `node:sqlite` in WAL mode, with versioned migrations ([`src/db.js`](src/db.js))
 - **Front end**: vanilla ES modules and a tiny DOM helper ([`public/js/dom.js`](public/js/dom.js)); a hash router renders each view
 - **Security**: strict Content-Security-Policy, server-side permission checks shared by the UI, REST API and MCP tools
-- **ACME client from scratch** ([`src/acme.js`](src/acme.js)): RFC 8555 account/order flow with tls-alpn-01 (RFC 8737, self-signed challenge certificate with the acmeIdentifier extension, connections routed by peeking at the TLS ClientHello ALPN) and http-01, ES256 JWS and a DER-encoded CSR built with `node:crypto` only; certificates are hot-swapped without a restart ([`src/https.js`](src/https.js))
+- **ACME client from scratch** ([`src/acme.js`](src/acme.js)): RFC 8555 account/order flow with tls-alpn-01 (RFC 8737, self-signed challenge certificate with the acmeIdentifier extension, connections routed by peeking at the TLS ClientHello ALPN) and http-01, plus dns-01 through the cPanel UAPI that creates and removes the `_acme-challenge` TXT record and waits for it on the zone's authoritative nameservers ([`src/cpanel-dns.js`](src/cpanel-dns.js)), ES256 JWS and a DER-encoded CSR built with `node:crypto` only; certificates are hot-swapped without a restart ([`src/https.js`](src/https.js))
 
 ```
 server.js            HTTP server + static files

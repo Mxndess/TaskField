@@ -4,7 +4,7 @@
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { createServer as createNetServer } from 'node:net';
-import { X509Certificate } from 'node:crypto';
+import { X509Certificate, createHash } from 'node:crypto';
 import { createSecureContext, createServer as createTlsServer } from 'node:tls';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { resolve4 } from 'node:dns/promises';
@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { DATA_DIR, getSetting, setSetting } from './db.js';
 import { config } from './config.js';
 import { AcmeClient, LETSENCRYPT, newKeyPem, buildAlpnCert } from './acme.js';
+import { normalizeCpanelUrl, findZone, addTxt, removeTxt, waitTxt } from './cpanel-dns.js';
 
 const TLS_DIR = join(DATA_DIR, 'tls');
 const RENEW_DAYS = 30;            // renova quando faltar menos que isso
@@ -29,7 +30,10 @@ let timer = null;
 let busy = null;
 const state = { status: 'off', error: null, lastAttempt: null, nextAttempt: null, ports: {} };
 
-const settings = () => ({ enabled: false, domain: '', ...getSetting('https', {}) });
+const settings = () => ({ enabled: false, domain: '', publicPort: 443, ...getSetting('https', {}) });
+// Conferência pelo DNS (cPanel): { url, user, token }. O token nunca volta para o navegador.
+const dnsCfg = () => { const c = getSetting('cpanel_dns', null); return c?.url && c?.user && c?.token ? c : null; };
+const publicUrl = (s) => `https://${s.domain}${Number(s.publicPort) && Number(s.publicPort) !== 443 ? `:${s.publicPort}` : ''}`;
 const directoryUrl = () => process.env.ACME_DIRECTORY || LETSENCRYPT;
 const files = (domain) => ({ key: join(TLS_DIR, `${domain}.key.pem`), cert: join(TLS_DIR, `${domain}.crt.pem`) });
 const log = (msg) => console.log(`[HTTPS] ${msg}`);
@@ -73,7 +77,7 @@ async function startHttp(domain) {
       res.writeHead(answer ? 200 : 404, { 'Content-Type': 'text/plain' }).end(answer || 'Não encontrado');
       return;
     }
-    const target = `https://${domain}${req.url.startsWith('/') ? req.url : '/'}`;
+    const target = `${publicUrl(settings())}${req.url.startsWith('/') ? req.url : '/'}`;
     res.writeHead(301, { Location: target, 'Content-Type': 'text/plain; charset=utf-8' }).end(`Use ${target}`);
   });
   httpSrv.headersTimeout = 10000;
@@ -157,6 +161,22 @@ function schedule(ms) {
 }
 
 const solvers = (domain) => ({
+  'dns-01': (() => {
+    let zone = null;
+    const fqdn = `_acme-challenge.${domain}`;
+    return {
+      type: 'dns-01',
+      present: async (token, keyAuth) => {
+        const cfg = dnsCfg();
+        const value = createHash('sha256').update(keyAuth).digest('base64url');
+        zone = await findZone(cfg, domain);
+        await removeTxt(cfg, zone, fqdn);          // sobras de uma tentativa anterior
+        await addTxt(cfg, zone, fqdn, value);
+        await waitTxt(zone, fqdn, value);
+      },
+      cleanup: async () => { if (zone) await removeTxt(dnsCfg(), zone, fqdn); },
+    };
+  })(),
   'tls-alpn-01': {
     type: 'tls-alpn-01',
     present: (token, keyAuth) => { const c = buildAlpnCert(domain, keyAuth); alpnContexts.set(domain, createSecureContext({ key: c.key, cert: c.cert })); },
@@ -186,8 +206,9 @@ async function ensure({ force = false } = {}) {
       schedule(CHECK_EVERY_MS);
       return;
     }
-    // Conferência: primeiro pela 443 (tls-alpn-01); se falhar, pela 80 (http-01).
-    const methods = [frontSrv && 'tls-alpn-01', httpSrv && 'http-01'].filter(Boolean);
+    // Conferência: pelo DNS se o cPanel estiver configurado (não depende de porta); senão pela 443 (tls-alpn-01)
+    // e, se falhar, pela 80 (http-01).
+    const methods = [dnsCfg() && 'dns-01', frontSrv && 'tls-alpn-01', httpSrv && 'http-01'].filter(Boolean);
     if (!methods.length) {
       state.status = 'error';
       state.error = `Não dá para emitir o certificado: ${state.ports.https}; ${state.ports.http}.`;
@@ -203,7 +224,7 @@ async function ensure({ force = false } = {}) {
     const client = new AcmeClient({ directoryUrl: directoryUrl(), accountKeyPem: accountKey, kid: sameDir ? acc.kid : null, log });
     for (const method of methods) {
       try {
-        log(`pedindo certificado para ${s.domain} (conferência ${method === 'tls-alpn-01' ? 'pela porta 443' : 'pela porta 80'})…`);
+        log(`pedindo certificado para ${s.domain} (conferência ${{ 'dns-01': 'pelo DNS', 'tls-alpn-01': 'pela porta 443', 'http-01': 'pela porta 80' }[method]})…`);
         const certKey = newKeyPem();
         const pem = await client.issue(s.domain, certKey, solvers(s.domain)[method]);
         setSetting('acme_account', { directory: directoryUrl(), key: accountKey, kid: client.kid });
@@ -252,10 +273,51 @@ export async function httpsStatus() {
     httpsPort: config.httpsPort, acmePort: config.acmePort, ports: state.ports,
     cert: cert && { validTo: cert.validTo.toISOString(), issuer: cert.issuer, matches: cert.matches },
     dns, staging: directoryUrl() !== LETSENCRYPT,
+    publicPort: Number(s.publicPort) || 443, url: s.domain ? publicUrl(s) : null,
+    cpanel: (() => { const c = getSetting('cpanel_dns', null); return c?.token ? { url: c.url, user: c.user, token_hint: `…${c.token.slice(-4)}` } : null; })(),
   };
 }
 
-export async function saveHttps({ domain, enabled }, userId) {
+/** Salva (ou remove, com token vazio e remove=true) o acesso ao cPanel para a conferência pelo DNS. */
+export async function saveCpanelDns({ url, user, token, remove }, userId) {
+  if (remove) { setSetting('cpanel_dns', null, userId); return httpsStatus(); }
+  const cur = getSetting('cpanel_dns', null) || {};
+  const next = {
+    url: url !== undefined ? normalizeCpanelUrl(url) : cur.url,
+    user: user !== undefined ? String(user || '').trim().slice(0, 100) : cur.user,
+    token: token ? String(token).trim().slice(0, 200) : cur.token,
+  };
+  if (!next.url || !next.user || !next.token) throw new Error('Preencha o endereço do cPanel, o usuário e o token.');
+  if (!/^[A-Za-z0-9_.-]+$/.test(next.user)) throw new Error('Usuário do cPanel inválido.');
+  if (!/^[A-Za-z0-9]+$/.test(next.token)) throw new Error('Token inválido: copie só o código gerado pelo cPanel.');
+  setSetting('cpanel_dns', next, userId);
+  return httpsStatus();
+}
+
+/** Teste de ponta a ponta: acha a zona, cria um TXT de teste, confere nos servidores DNS do domínio e apaga. */
+export async function testCpanelDns() {
+  const cfg = dnsCfg();
+  const s = settings();
+  if (!cfg) throw new Error('Salve o acesso ao cPanel antes de testar.');
+  if (!s.domain) throw new Error('Informe o endereço (ex.: planner.suaempresa.com.br) antes de testar.');
+  const steps = [];
+  const zone = await findZone(cfg, s.domain);
+  steps.push(`zona encontrada: ${zone}`);
+  const fqdn = `_planner-teste.${s.domain}`;
+  const value = `teste-${Date.now()}`;
+  await addTxt(cfg, zone, fqdn, value);
+  steps.push(`registro de teste criado: ${fqdn}`);
+  try {
+    const seen = await waitTxt(zone, fqdn, value, { timeoutMs: 120000 });
+    steps.push(seen ? 'o registro apareceu no DNS da hospedagem' : 'não deu para consultar o DNS da hospedagem; esperei um tempo fixo');
+  } finally {
+    await removeTxt(cfg, zone, fqdn);
+    steps.push('registro de teste apagado');
+  }
+  return { ok: true, zone, steps };
+}
+
+export async function saveHttps({ domain, enabled, publicPort }, userId) {
   const cur = settings();
   const next = { ...cur };
   if (domain !== undefined) {
@@ -264,6 +326,11 @@ export async function saveHttps({ domain, enabled }, userId) {
     next.domain = d;
   }
   if (enabled !== undefined) next.enabled = Boolean(enabled);
+  if (publicPort !== undefined) {
+    const p = Number(publicPort) || 443;
+    if (!Number.isInteger(p) || p < 1 || p > 65535) throw new Error('Porta inválida.');
+    next.publicPort = p;
+  }
   if (next.enabled && !next.domain) throw new Error('Informe o endereço antes de ativar.');
   setSetting('https', next, userId);
   if (next.domain !== cur.domain || !next.enabled) closeAll();

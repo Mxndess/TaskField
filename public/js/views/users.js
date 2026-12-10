@@ -163,11 +163,12 @@ export async function renderUsers() {
 
   function renderWeb(st) {
     const line = (label, value) => h('div', { class: 'kv' }, h('span', { class: 'faint' }, label), h('span', null, value));
-    const url = st.domain ? `https://${st.domain}` : '';
+    const url = st.url || '';
     const domainInput = h('input', { class: 'input grow', value: st.domain || '', placeholder: 'planner.suaempresa.com.br', autocomplete: 'off' });
+    const portInput = h('input', { class: 'input', type: 'number', min: 1, max: 65535, value: st.publicPort || 443, style: { width: '110px' }, title: 'Porta na internet (443 é a padrão; use outra, como 8443, se a operadora bloquear a 443)' });
     const save = async (enabled) => {
       if (enabled && !(await confirmDialog(`Ativar o acesso por ${'https://' + (domainInput.value.trim() || '…')}? O Planner vai abrir as portas ${st.httpsPort} e ${st.acmePort} neste PC e pedir o certificado ao Let's Encrypt.`, { okText: 'Ativar', danger: false }))) return;
-      try { renderWeb(await api.patch('/api/admin/https', { domain: domainInput.value.trim(), enabled })); toast(enabled ? 'Ativando…' : 'Acesso pela internet desligado.'); watchWeb(); } catch (e) { toastError(e); }
+      try { renderWeb(await api.patch('/api/admin/https', { domain: domainInput.value.trim(), publicPort: Number(portInput.value) || 443, enabled })); toast(enabled ? 'Ativando…' : 'Acesso pela internet desligado.'); watchWeb(); } catch (e) { toastError(e); }
     };
     const renew = async () => {
       try { renderWeb(await api.post('/api/admin/https/renew')); toast('Pedindo um certificado novo…'); watchWeb(); } catch (e) { toastError(e); }
@@ -186,7 +187,7 @@ export async function renderUsers() {
       st.cert && line('Certificado', h('span', null, `válido até ${fmtDate(st.cert.validTo.slice(0, 10))}`, h('span', { class: 'faint small' }, ` · ${st.cert.issuer}${st.cert.matches ? '' : ' · não é deste endereço'} · renova sozinho 30 dias antes`))),
       st.domain && line('DNS', st.dns?.ips ? h('span', { class: 'mono small' }, `${st.domain} → ${st.dns.ips.join(', ')}`) : h('span', { class: 'warn-text small' }, st.dns?.error || '—')),
       st.staging && line('Modo', h('span', { class: 'badge orange' }, 'Teste (certificado não confiável)')),
-      h('div', { class: 'row' }, domainInput,
+      h('div', { class: 'row' }, domainInput, h('span', { class: 'faint small' }, 'porta'), portInput,
         st.enabled
           ? [h('button', { class: 'btn sm', onclick: () => save(true) }, icon('check'), 'Salvar'),
             h('button', { class: 'btn ghost sm', onclick: renew, disabled: st.status === 'issuing' }, 'Renovar agora'),
@@ -194,8 +195,44 @@ export async function renderUsers() {
           : h('button', { class: 'btn sm', onclick: () => save(true) }, icon('check'), 'Ativar')),
       h('p', { class: 'faint small' },
         `Para funcionar: (1) um registro DNS tipo A com esse endereço apontando para o IP de internet do escritório; `,
-        `(2) no roteador, encaminhar a porta ${st.httpsPort} para este PC (com o IP local dele reservado no roteador); a porta ${st.acmePort} é opcional e só redireciona quem digitar o endereço sem https. `,
-        `O certificado é gratuito e renovado automaticamente. Pela rede do escritório, o endereço de sempre continua funcionando.`)));
+        `(2) no roteador, encaminhar a porta externa ${st.publicPort || 443} para a porta ${st.httpsPort} deste PC (com o IP local dele reservado no roteador); a porta ${st.acmePort} é opcional e só redireciona quem digitar o endereço sem https. `,
+        (st.publicPort && st.publicPort !== 443) ? `Com porta diferente de 443, o certificado só pode ser conferido pelo DNS: configure a Conferência pelo DNS abaixo. ` : '',
+        `O certificado é gratuito e renovado automaticamente. Pela rede do escritório, o endereço de sempre continua funcionando.`),
+      cpanelBox(st)));
+  }
+
+  // Conferência do certificado pelo DNS (cPanel): para quando a operadora bloqueia as portas 80 e 443.
+  let cpTest = null;
+  function cpanelBox(st) {
+    const c = st.cpanel;
+    const urlIn = h('input', { class: 'input grow', value: c?.url || '', placeholder: 'https://br000.hostgator.com.br:2083', autocomplete: 'off' });
+    const userIn = h('input', { class: 'input', value: c?.user || '', placeholder: 'usuário do cPanel', autocomplete: 'off', style: { width: '180px' } });
+    const tokenIn = h('input', { class: 'input grow', type: 'password', autocomplete: 'off', placeholder: c ? `Token salvo (${c.token_hint}). Cole outro para trocar` : 'Token de API do cPanel' });
+    const save = async () => {
+      try { renderWeb(await api.patch('/api/admin/https/cpanel', { url: urlIn.value, user: userIn.value, token: tokenIn.value.trim() || undefined })); cpTest = null; toast('Acesso ao cPanel salvo. Clique em Testar.'); } catch (e) { toastError(e); }
+    };
+    const remove = async () => {
+      if (!(await confirmDialog('Remover o acesso ao cPanel? A conferência do certificado volta a depender das portas 443 e 80.', { okText: 'Remover' }))) return;
+      try { renderWeb(await api.patch('/api/admin/https/cpanel', { remove: true })); cpTest = null; toast('Acesso ao cPanel removido.'); } catch (e) { toastError(e); }
+    };
+    const test = async () => {
+      cpTest = 'testing'; renderWeb(st);
+      try { cpTest = await api.post('/api/admin/https/cpanel/test'); } catch (e) { cpTest = { ok: false, error: e.message }; }
+      renderWeb(await api.get('/api/admin/https'));
+    };
+    return h('div', { class: 'stack', style: { gap: '8px', marginTop: '6px', paddingTop: '12px', borderTop: '1px solid var(--border, rgba(255,255,255,.08))' } },
+      h('div', null, h('b', null, 'Conferência pelo DNS (cPanel)'), ' ',
+        c ? h('span', { class: 'badge green' }, 'Configurada') : h('span', { class: 'badge' }, 'Opcional')),
+      h('p', { class: 'faint small', style: { margin: 0 } }, 'Use se a operadora bloquear as portas 80 e 443: o Planner cria sozinho um registro TXT temporário na Zona de DNS para o Let\'s Encrypt conferir. No cPanel: Segurança → Gerenciar tokens de API.'),
+      h('div', { class: 'row' }, urlIn, userIn),
+      h('div', { class: 'row' }, tokenIn,
+        h('button', { class: 'btn sm', onclick: save }, icon('check'), 'Salvar'),
+        c && h('button', { class: 'btn ghost sm', onclick: test, disabled: cpTest === 'testing' }, icon('search'), 'Testar'),
+        c && h('button', { class: 'btn ghost sm danger', onclick: remove }, 'Remover')),
+      cpTest === 'testing' && h('div', { class: 'small faint' }, h('span', { class: 'spinner sm', style: { display: 'inline-block', verticalAlign: 'middle' } }), ' Testando: criando um registro de teste e esperando aparecer no DNS (pode levar até 2 minutos)…'),
+      cpTest && cpTest !== 'testing' && (cpTest.ok
+        ? h('div', { class: 'small', style: { color: 'var(--green, #3ecf8e)' } }, icon('check'), ' Funcionando: ', cpTest.steps.join(' · '))
+        : h('div', { class: 'small warn-text' }, icon('alert'), ' ', cpTest.error)));
   }
 
   async function loadWeb() {

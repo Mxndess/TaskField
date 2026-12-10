@@ -3,6 +3,7 @@
 //  - tls-alpn-01 (RFC 8737): o Let's Encrypt conecta na porta 443 pedindo o protocolo "acme-tls/1" e recebe
 //    um certificado temporário especial. Só precisa da porta 443 (a Vivo, por exemplo, bloqueia a 80).
 //  - http-01: o Let's Encrypt acessa http://DOMINIO/.well-known/acme-challenge/TOKEN pela porta 80.
+//  - dns-01: um registro TXT _acme-challenge.DOMINIO na Zona de DNS (não depende de porta nenhuma).
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 
 export const LETSENCRYPT = 'https://acme-v02.api.letsencrypt.org/directory';
@@ -158,7 +159,7 @@ export class AcmeClient {
 
   /**
    * Emite um certificado para `domain`.
-   * `solver` = { type: 'tls-alpn-01' | 'http-01', present(token, keyAuthorization), cleanup() }:
+   * `solver` = { type: 'dns-01' | 'tls-alpn-01' | 'http-01', present(token, keyAuthorization), cleanup() } (podem ser async):
    * o servidor passa a responder ao desafio entre present() e cleanup().
    * @returns {Promise<string>} cadeia de certificados em PEM
    */
@@ -172,10 +173,10 @@ export class AcmeClient {
         if (auth.status === 'valid') continue;
         const ch = auth.challenges.find((c) => c.type === solver.type);
         if (!ch) throw new Error(`O emissor não ofereceu o desafio ${solver.type}.`);
-        solver.present(ch.token, `${ch.token}.${this.thumbprint}`);
-        this.log(solver.type === 'http-01'
-          ? `conferência pela porta 80: o emissor vai acessar http://${domain}/.well-known/acme-challenge/…`
-          : `conferência pela porta 443 (tls-alpn-01) para ${domain}…`);
+        this.log({ 'http-01': `conferência pela porta 80: o emissor vai acessar http://${domain}/.well-known/acme-challenge/…`,
+          'tls-alpn-01': `conferência pela porta 443 (tls-alpn-01) para ${domain}…`,
+          'dns-01': `conferência pelo DNS: criando _acme-challenge.${domain} e esperando aparecer…` }[solver.type]);
+        await solver.present(ch.token, `${ch.token}.${this.thumbprint}`);
         await this.post(ch.url, {});
         await this.poll(authUrl, (a) => a.status === 'valid', 'Conferência do domínio');
       }
@@ -186,7 +187,7 @@ export class AcmeClient {
       if (typeof pem !== 'string' || !pem.includes('BEGIN CERTIFICATE')) throw new Error('O emissor devolveu um certificado inválido.');
       return pem;
     } finally {
-      solver.cleanup();
+      try { await solver.cleanup(); } catch (e) { this.log(`aviso ao limpar a conferência: ${e.message}`); }
     }
   }
 }
@@ -202,6 +203,9 @@ function describeFailure(obj) {
   const e = errs[0] || obj.error;
   if (!e) return 'sem detalhes';
   const d = String(e.detail || '');
+  if ((obj.challenges || []).some((c) => c.type === 'dns-01' && c.error)) {
+    return `o Let's Encrypt não encontrou o registro TXT no DNS (${d})`;
+  }
   if (/connection|timeout|refused|unreachable|reset/i.test(d)) {
     const port = (obj.challenges || []).some((c) => c.type === 'http-01' && c.error) ? 80 : 443;
     return `o Let's Encrypt não conseguiu acessar este PC pela porta ${port}. Confira o redirecionamento de portas no roteador e o registro DNS (${d})`;

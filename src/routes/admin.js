@@ -4,7 +4,7 @@ import { requireAdmin } from '../auth.js';
 import { backupStatus, runBackup } from '../backup.js';
 import { updateStatus, applyUpdate } from '../update.js';
 import { googleStatus, saveGoogle, testGoogle } from '../google.js';
-import { httpsStatus, saveHttps, renewHttps } from '../https.js';
+import { httpsStatus, saveHttps, renewHttps, saveCpanelDns, testCpanelDns } from '../https.js';
 
 export default function register(r) {
   // ---------- Google Maps (a chave nunca volta para o navegador, só um trecho mascarado) ----------
@@ -34,7 +34,19 @@ export default function register(r) {
   r.patch('/api/admin/https', async ({ req, user }) => {
     requireAdmin(user);
     const b = await readJson(req);
-    try { return await saveHttps({ domain: b.domain, enabled: b.enabled }, user.id); } catch (e) { fail(400, e.message); }
+    try { return await saveHttps({ domain: b.domain, enabled: b.enabled, publicPort: b.publicPort }, user.id); } catch (e) { fail(400, e.message); }
+  });
+
+  // Conferência do certificado pelo DNS, com um token de API do cPanel (para quando a operadora bloqueia 80/443).
+  r.patch('/api/admin/https/cpanel', async ({ req, user }) => {
+    requireAdmin(user);
+    const b = await readJson(req);
+    try { return await saveCpanelDns({ url: b.url, user: b.user, token: b.token, remove: b.remove === true }, user.id); } catch (e) { fail(400, e.message); }
+  });
+
+  r.post('/api/admin/https/cpanel/test', async ({ user }) => {
+    requireAdmin(user);
+    try { return await testCpanelDns(); } catch (e) { fail(400, e.message); }
   });
 
   r.post('/api/admin/https/renew', async ({ user }) => {
