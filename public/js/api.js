@@ -3,8 +3,11 @@ export class ApiError extends Error {
   constructor(status, message, data = null) { super(message); this.status = status; this.data = data; }
 }
 
+/** Identifica esta aba: os avisos de tempo real das alterações feitas aqui não voltam para ela. */
+export const TAB_ID = Math.random().toString(36).slice(2, 12);
+
 async function request(method, path, body, extraHeaders = {}) {
-  const opts = { method, headers: { ...extraHeaders }, credentials: 'same-origin' };
+  const opts = { method, headers: { 'X-Client-Id': TAB_ID, ...extraHeaders }, credentials: 'same-origin' };
   if (body instanceof Blob) {
     opts.body = body;
   } else if (body !== undefined) {
@@ -39,6 +42,7 @@ export const api = {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', p);
     xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+    xhr.setRequestHeader('X-Client-Id', TAB_ID);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
     xhr.onload = () => {

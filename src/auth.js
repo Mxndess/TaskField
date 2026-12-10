@@ -148,6 +148,7 @@ export const isTechnician = (user) => !!user?.technician_id && user.role !== 'ad
 // O Técnico só usa a própria agenda (e o próprio login).
 const TECH_ROUTES = [
   ['GET', /^\/api\/auth\/(me|status)$/],
+  ['GET', /^\/api\/events$/],
   ['POST', /^\/api\/auth\/(logout|password)$/],
   ['GET', /^\/api\/my-schedule(\/appointments\/\d+)?$/],
   ['POST', /^\/api\/my-schedule\/(appointments\/\d+\/status|blocks)$/],

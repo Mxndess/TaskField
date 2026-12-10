@@ -263,7 +263,7 @@ export async function renderTechnicians() {
       h('button', { class: 'btn orange', 'data-write': 'agendamento', onclick: () => techForm(null, reload) }, icon('plus'), 'Novo técnico')),
     tabsEl, contentEl);
   render();
-  return { el };
+  return { el, refresh: reload }; // refresh: tempo real recarrega os dados sem perder filtros
 }
 
 // ---------- Tipos de serviço ----------
@@ -341,5 +341,5 @@ export async function renderClients() {
       h('button', { class: 'btn orange', 'data-write': 'agendamento', onclick: () => clientForm(null, reload) }, icon('plus'), 'Novo cliente')),
     body);
   render();
-  return { el };
+  return { el, refresh: reload }; // refresh: tempo real recarrega os dados sem perder filtros
 }

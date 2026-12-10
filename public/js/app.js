@@ -1,5 +1,5 @@
 // Ponto de entrada: autenticação, layout e roteamento por hash.
-import { api } from './api.js';
+import { api, TAB_ID } from './api.js';
 import { h, clear, fill, icon, avatar, toastError, profileLabel } from './dom.js';
 import { renderLogin } from './views/login.js';
 import { renderHome, newBoardModal } from './views/home.js';
@@ -82,7 +82,74 @@ async function boot() {
   if (!isTechnician()) await Promise.all([loadUsers(), refreshBoards()]);
   buildShell();
   route();
+  connectLive();
 }
+
+// ---------- Tempo real ----------
+// O servidor avisa (sem dados) quando algo muda; a tela atual recarrega se o assunto for dela.
+let live = null;
+let livePending = false;
+let liveTimer = null;
+function viewTopics(hash) {
+  if (isTechnician()) return ['schedule'];
+  if (hash === '#/' || hash === '') return ['boards', 'schedule'];
+  if (/^#\/(board\/|tasks$|archived$)/.test(hash)) return ['boards'];
+  if (/^#\/(schedule|technicians|clients)/.test(hash)) return ['schedule', 'firmware', 'scripts'];
+  if (hash.startsWith('#/firmware')) return ['firmware', 'brand', 'scripts'];
+  if (hash === '#/scripts') return ['scripts', 'firmware', 'schedule'];
+  if (hash.startsWith('#/brand')) return ['brand', 'firmware'];
+  if (hash === '#/calendar') return ['boards', 'firmware'];
+  if (hash === '#/trash') return ['trash', 'boards', 'firmware', 'scripts', 'brand'];
+  if (hash === '#/users') return ['users'];
+  return []; // relatórios, perfil, integração: sem recarga automática
+}
+/** Não atrapalha quem está mexendo: espera fechar janelas, menus, arrastes e campos em edição. */
+function liveBusy() {
+  const a = document.activeElement;
+  return !!(document.querySelector('.modal-backdrop, .menu, .dragging') || document.hidden
+    || (a && shell?.main.contains(a) && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)));
+}
+async function applyLive() {
+  if (!livePending || !shell) return;
+  if (liveBusy()) { clearTimeout(liveTimer); liveTimer = setTimeout(applyLive, 1500); return; }
+  livePending = false;
+  try {
+    if (currentView?.refresh) await currentView.refresh();
+    else await route({ soft: true });
+  } catch {}
+}
+function onLive(topics) {
+  if (!isTechnician()) {
+    if (topics.includes('boards')) refreshBoards().catch(() => {}); // menu lateral (quadros e atrasadas)
+    if (topics.includes('users')) loadUsers().catch(() => {});
+  }
+  if (!topics.some((t) => viewTopics(location.hash || '#/').includes(t))) return;
+  livePending = true;
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(applyLive, 400); // junta vários avisos seguidos numa recarga só
+}
+function connectLive() {
+  live?.close();
+  if (!state.user || !window.EventSource) return;
+  let opened = false;
+  live = new EventSource(`/api/events?tab=${TAB_ID}`);
+  live.onmessage = (e) => { try { onLive(JSON.parse(e.data).topics || []); } catch {} };
+  live.onopen = async () => {
+    if (!opened) { opened = true; return; }
+    // Reconectou (servidor reiniciou ou meu perfil mudou): confere o perfil e atualiza a tela.
+    try {
+      const { user } = await api.get('/api/auth/me');
+      const key = (u) => JSON.stringify([u.role, u.sectors, u.technician_id]);
+      if (key(user) !== key(state.user)) { state.user = user; boot(); return; }
+    } catch { return; }
+    livePending = true;
+    applyLive();
+  };
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && livePending) applyLive(); });
+// Fechou uma janela (modal) com aviso pendente: aplica.
+new MutationObserver(() => { if (livePending && !document.querySelector('.modal-backdrop')) { clearTimeout(liveTimer); liveTimer = setTimeout(applyLive, 300); } })
+  .observe(document.body, { childList: true });
 
 function buildShell() {
   const sidebar = h('aside', { class: 'sidebar' });
@@ -161,6 +228,8 @@ function renderSidebar() {
 }
 
 async function logout() {
+  live?.close();
+  live = null;
   try { await api.post('/api/auth/logout'); } catch {}
   state.user = null;
   location.hash = '#/';
@@ -169,7 +238,7 @@ async function logout() {
 
 let currentView = null; // { key, update?, cleanup? }
 
-async function route() {
+async function route({ soft = false } = {}) {
   if (!shell) return;
   const hash = location.hash || '#/';
   shell.app.classList.remove('nav-open');
@@ -185,8 +254,9 @@ async function route() {
   cleanup = null;
   currentView = null;
   renderSidebar();
-  const main = clear(shell.main);
-  main.append(h('div', { class: 'loading' }, h('div', { class: 'spinner' })));
+  const main = shell.main;
+  const scroll = main.scrollTop;
+  if (!soft) { clear(main); main.append(h('div', { class: 'loading' }, h('div', { class: 'spinner' }))); }
   try {
     let m;
     let view;
@@ -215,8 +285,9 @@ async function route() {
     else if (hash === '#/profile') view = await renderProfile();
     else view = { el: h('div', { class: 'page' }, h('h1', null, 'Página não encontrada'), h('p', { class: 'muted' }, h('a', { href: '#/' }, 'Voltar ao início'))) };
     fill(main, view.el);
+    if (soft) main.scrollTop = scroll;
     cleanup = view.cleanup || null;
-    currentView = { key: bm ? `board:${bm[1]}` : hash, update: view.update };
+    currentView = { key: bm ? `board:${bm[1]}` : hash, update: view.update, refresh: view.refresh };
     view.mounted?.();
   } catch (e) {
     fill(main, h('div', { class: 'page' }, h('h1', null, 'Erro ao carregar'), h('p', { class: 'muted' }, e.message)));

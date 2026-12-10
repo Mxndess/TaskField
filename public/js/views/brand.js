@@ -291,5 +291,5 @@ export async function renderBrand(openId = null) {
       modelSel, obsoleteBox),
     listEl);
   render();
-  return { el, mounted: () => { if (openId) openDetail(openId); } };
+  return { el, mounted: () => { if (openId) openDetail(openId); }, refresh: reload };
 }

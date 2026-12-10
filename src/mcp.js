@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { db } from './db.js';
 import { HttpError, readJson, sendJson } from './http.js';
 import { accessError } from './auth.js';
+import { publish } from './live.js';
 import { scheduleTools } from './mcp-schedule.js';
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -28,7 +29,9 @@ function makeInvoker(router) {
     req.socket = { remoteAddress: 'mcp' };
     const res = { headersSent: false, writeHead() { throw new ToolError('Rota não suportada pela integração.'); } };
     try {
-      return await m.handler({ req, res, params: m.params, query: new URLSearchParams(qs), user });
+      const result = await m.handler({ req, res, params: m.params, query: new URLSearchParams(qs), user });
+      if (method !== 'GET') publish(pathname, user, null); // alterações feitas pela IA também aparecem na hora
+      return result;
     } catch (e) {
       if (e instanceof HttpError) throw new ToolError(e.message);
       throw e;

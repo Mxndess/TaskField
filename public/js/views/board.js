@@ -528,5 +528,17 @@ export async function renderBoard(boardId, initialCardId) {
     mounted: () => { if (initialCardId) openCard(initialCardId); },
     update: (cardId) => { if (cardId) openCard(cardId); else cardModal?.close(); },
     cleanup: () => { cardModal?.close(true); },
+    // Tempo real: alguém mudou o quadro. Recarrega os dados mantendo filtros e painel abertos.
+    refresh: async () => {
+      let fresh;
+      try { fresh = await api.get(`/api/boards/${boardId}`); } catch (e) { if (e.status === 404) navigate('#/'); return; }
+      Object.assign(data, fresh);
+      if (document.activeElement !== titleInput) titleInput.value = data.board.name;
+      colorDot.style.background = data.board.color;
+      rebuildLabelFilter();
+      refreshFirmwareFilter();
+      renderColumns();
+      if (sidePanelOpen) toggleSidePanel(true);
+    },
   };
 }

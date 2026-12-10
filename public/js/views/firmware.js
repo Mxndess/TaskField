@@ -349,5 +349,5 @@ export async function renderFirmwareModel(modelId) {
   }
 
   render();
-  return { el };
+  return { el, refresh: reload }; // refresh: tempo real recarrega os dados sem perder filtros
 }

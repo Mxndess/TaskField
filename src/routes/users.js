@@ -1,5 +1,6 @@
 import { db } from '../db.js';
 import { fail, intId, readJson, str } from '../http.js';
+import { dropUser } from '../live.js';
 import { hashPassword, validatePassword, requireAdmin, publicUser, ROLES, normalizeSectors } from '../auth.js';
 
 /** Perfil Técnico: valida o técnico escolhido (existe e não tem outro login). null = sem técnico. */
@@ -76,6 +77,7 @@ export default function register(r) {
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(validatePassword(b.password)), id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     }
+    if (b.role !== undefined || b.sectors !== undefined || b.technician_id !== undefined || b.active === false) dropUser(id); // reavalia as permissões do canal em tempo real
     return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id)) };
   });
 }

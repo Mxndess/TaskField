@@ -6,6 +6,7 @@ import { join, normalize, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router, HttpError, sendJson } from './src/http.js';
 import { currentUser, accessError } from './src/auth.js';
+import { subscribe, publish } from './src/live.js';
 import authRoutes from './src/routes/auth.js';
 import userRoutes from './src/routes/users.js';
 import boardRoutes from './src/routes/boards.js';
@@ -38,6 +39,8 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 
 const router = new Router();
+// Tempo real: cada navegador logado fica ouvindo os avisos de alteração.
+router.get('/api/events', ({ req, res, user, query }) => { subscribe(req, res, user, query.get('tab')); });
 [authRoutes, userRoutes, boardRoutes, cardRoutes, firmwareRoutes, reportRoutes, tokenRoutes, trashRoutes, shortcutRoutes, adminRoutes, scheduleRoutes, tileRoutes, scriptRoutes, brandRoutes].forEach((reg) => reg(router));
 registerMcp(router);
 
@@ -107,6 +110,7 @@ const server = createServer(async (req, res) => {
     if (denied) throw new HttpError(403, denied);
     const result = await m.handler({ req, res, params: m.params, query: url.searchParams, user });
     if (!res.headersSent && result !== undefined) sendJson(res, 200, result);
+    if (req.method !== 'GET' && req.method !== 'HEAD' && user) publish(pathname, user, req.headers['x-client-id']);
   } catch (err) {
     if (res.headersSent) { res.end(); return; }
     if (err instanceof HttpError) sendJson(res, err.status, { error: err.message, ...(err.extra || {}) });

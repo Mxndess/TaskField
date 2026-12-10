@@ -125,7 +125,7 @@ export function blockForm(reasons, preset = {}, reload) {
 
 async function removeBlock(b, reload) {
   if (!(await confirmDialog(`Apagar a folga "${b.label}"? O dia volta a ficar livre para agendamentos.`, { okText: 'Apagar' }))) return;
-  try { await api.delete(`/api/my-schedule/blocks/${b.id}`); toast('Folga apagada.'); reload(); } catch (e) { toastError(e); }
+  try { await api.del(`/api/my-schedule/blocks/${b.id}`); toast('Folga apagada.'); reload(); } catch (e) { toastError(e); }
 }
 
 function blocksPanel(data, reload) {
@@ -182,7 +182,7 @@ export async function renderTechHome() {
         blocksPanel(data, load)));
   }
   await load();
-  return { el };
+  return { el, refresh: load }; // refresh: tempo real recarrega os dados sem perder filtros
 }
 
 // ---------- Minha agenda (calendário do mês) ----------
@@ -228,5 +228,5 @@ export async function renderMySchedule() {
       h('div', { style: { marginTop: '20px' } }, blocksPanel(data, load)));
   }
   await load();
-  return { el };
+  return { el, refresh: load }; // refresh: tempo real recarrega os dados sem perder filtros
 }

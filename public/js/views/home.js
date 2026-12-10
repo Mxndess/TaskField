@@ -172,5 +172,5 @@ export async function renderHome() {
   }
 
   await load();
-  return { el };
+  return { el, refresh: load }; // refresh: tempo real recarrega os dados sem perder filtros
 }

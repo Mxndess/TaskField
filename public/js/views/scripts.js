@@ -255,5 +255,5 @@ export async function renderScripts() {
       modelSel, clientSel),
     listEl);
   render();
-  return { el };
+  return { el, refresh: reload }; // refresh: tempo real recarrega os dados sem perder filtros
 }

@@ -245,7 +245,7 @@ export async function renderClientPage(id) {
     h('div', { style: { marginBottom: '12px' } }, h('a', { href: '#/clients', class: 'small muted' }, '← Clientes')),
     head, kpisEl, tabsEl, content);
   render();
-  return { el, cleanup: () => map?.remove() };
+  return { el, cleanup: () => map?.remove(), refresh: reload };
 }
 
 // Usada pela lista de clientes.

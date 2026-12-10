@@ -254,5 +254,5 @@ export async function renderUsers() {
   loadGoogle();
   loadBackup();
   loadUpdate(false);
-  return { el };
+  return { el, refresh: reload }; // refresh: tempo real recarrega os dados sem perder filtros
 }

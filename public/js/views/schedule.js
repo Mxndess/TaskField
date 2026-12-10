@@ -840,6 +840,6 @@ export async function renderSchedule() {
       h('button', { class: 'btn orange', 'data-write': 'agendamento', onclick: () => openAppointment({ preset: { date: ui.week > todayISO() ? ui.week : todayISO() } }, reload) }, icon('plus'), 'Novo agendamento')),
     tabsEl, contentEl);
   await render();
-  return { el };
+  return { el, refresh: render }; // refresh: tempo real recarrega os dados sem perder filtros
 }
 
