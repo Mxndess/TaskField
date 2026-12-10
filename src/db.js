@@ -474,6 +474,11 @@ if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'sector
     UPDATE users SET role = 'member' WHERE role = 'viewer';`);
 }
 
+// 12) Perfil Técnico: o usuário fica ligado a um técnico da agenda e só vê o que é dele.
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'technician_id')) {
+  db.exec('ALTER TABLE users ADD COLUMN technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL');
+}
+
 export function getSetting(key, fallback = null) {
   const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key);
   if (!row) return fallback;

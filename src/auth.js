@@ -60,7 +60,7 @@ export function createApiToken(userId, name) {
 function bearerUser(req) {
   const m = /^Bearer\s+(ep_[a-f0-9]{48})$/i.exec(req.headers.authorization || '');
   if (!m) return null;
-  const row = db.prepare(`SELECT u.id, u.name, u.email, u.role, u.sectors, t.id AS token_id FROM api_tokens t
+  const row = db.prepare(`SELECT u.id, u.name, u.email, u.role, u.sectors, u.technician_id, t.id AS token_id FROM api_tokens t
     JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND u.active = 1`).get(sha256(m[1]));
   if (!row) return null;
   db.prepare("UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.token_id);
@@ -74,7 +74,7 @@ export function currentUser(req) {
   const token = getSessionToken(req);
   if (!token) return null;
   const row = db.prepare(`
-    SELECT u.id, u.name, u.email, u.role, u.sectors, s.expires_at
+    SELECT u.id, u.name, u.email, u.role, u.sectors, u.technician_id, s.expires_at
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND u.active = 1`).get(token);
   if (!row) return null;
@@ -124,6 +124,7 @@ const WRITE_AREAS = [
   [/^\/api\/auth\/(logout|password)$/, 'livre'],
   [/^\/api\/tokens(\/\d+)?$/, 'livre'],
   [/^\/api\/mcp$/, 'livre'], // o MCP confere cada chamada interna
+  [/^\/api\/my-schedule\//, 'livre'], // a rota confere se o usuário é técnico
   [/^\/api\/trash\/[a-z]+\/\d+\/restore$/, 'livre'], // conferido por tipo de item na rota
   [/^\/api\/(boards|columns|labels|cards|checklist|comments|attachments)(\/|$)/, 'quadros'],
   [/^\/api\/(models|versions|updates|scripts)(\/|$)/, 'suporte'],
@@ -142,9 +143,22 @@ const allowed = (user, area) => {
   return area !== 'admin' && sectorsOf(user).includes(area);
 };
 
+/** Perfil Técnico: usuário ligado a um técnico da agenda (não é administrador). */
+export const isTechnician = (user) => !!user?.technician_id && user.role !== 'admin';
+// O Técnico só usa a própria agenda (e o próprio login).
+const TECH_ROUTES = [
+  ['GET', /^\/api\/auth\/(me|status)$/],
+  ['POST', /^\/api\/auth\/(logout|password)$/],
+  ['GET', /^\/api\/my-schedule(\/appointments\/\d+)?$/],
+  ['POST', /^\/api\/my-schedule\/(appointments\/\d+\/status|blocks)$/],
+  ['DELETE', /^\/api\/my-schedule\/blocks\/\d+$/],
+];
+const TECH_MESSAGE = 'Seu perfil é Técnico: você acessa só a sua agenda.';
+
 /** Mensagem de erro se o usuário não pode executar este método/rota; null se pode. Escrita sem regra = só admin. */
 export function accessError(user, method, path) {
   if (!user || user.role === 'admin') return null;
+  if (isTechnician(user)) return TECH_ROUTES.some(([m, re]) => (m === method || (m === 'GET' && method === 'HEAD')) && re.test(path)) ? null : TECH_MESSAGE;
   const read = method === 'GET' || method === 'HEAD';
   const rule = (read ? READ_AREAS : WRITE_AREAS).find(([re]) => re.test(path));
   const area = rule ? rule[1] : (read ? 'livre' : 'admin');
@@ -157,7 +171,7 @@ export function requireAdminOrOwner(user, ownerId, what) {
   if (user.role !== 'admin' && ownerId !== user.id) fail(403, `Só um administrador ou quem criou ${what} pode excluir.`);
 }
 
-export const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, sectors: sectorsOf(u) });
+export const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, sectors: sectorsOf(u), technician_id: u.technician_id || null });
 
 /** Marca e materiais: só administradores e o setor de Marketing alteram. */
 export const canEditBrand = (user) => hasSector(user, 'marketing');

@@ -19,6 +19,7 @@ import { renderClientPage } from './views/client.js';
 import { openShareDialog } from './views/share.js';
 import { renderScripts } from './views/scripts.js';
 import { renderBrand } from './views/brand.js';
+import { renderTechHome, renderMySchedule } from './views/tech.js';
 
 export const state = {
   user: null,
@@ -48,6 +49,8 @@ export async function refreshBoards() {
 export const navigate = (hash) => { location.hash = hash; };
 
 export const isAdmin = () => state.user?.role === 'admin';
+/** Perfil Técnico: só a própria agenda. */
+export const isTechnician = () => !!state.user?.technician_id && !isAdmin();
 export const AREAS = ['suporte', 'agendamento', 'marketing'];
 /** Setores do usuário logado (administrador tem todos). */
 export const mySectors = () => (isAdmin() ? [...AREAS] : (state.user?.sectors || []));
@@ -76,7 +79,7 @@ async function boot() {
     fill(root, renderLogin({ needsSetup, onLogin: boot }));
     return;
   }
-  await Promise.all([loadUsers(), refreshBoards()]);
+  if (!isTechnician()) await Promise.all([loadUsers(), refreshBoards()]);
   buildShell();
   route();
 }
@@ -102,6 +105,22 @@ function renderSidebar() {
   const { sidebar } = shell;
   const hash = location.hash || '#/';
   const link = (href, ico, label, extra) => h('a', { class: `nav-link${hash === href || (href !== '#/' && hash.startsWith(href + '/')) ? ' active' : ''}`, href }, icon(ico), h('span', { class: 'label' }, label), extra);
+  const userBox = () => h('div', { class: 'user-box' },
+    avatar(state.user, 'lg'),
+    h('a', { class: 'info', href: '#/profile', style: { color: 'inherit', textDecoration: 'none' } },
+      h('div', { class: 'name' }, state.user.name),
+      h('div', { class: 'role' }, profileLabel(state.user))),
+    h('button', { class: 'icon-btn', title: 'Sair', 'aria-label': 'Sair', onclick: logout }, icon('logout')));
+
+  if (isTechnician()) {
+    fill(sidebar,
+      h('a', { class: 'brand', href: '#/' }, h('img', { src: '/img/logo-taskfield.svg', alt: 'TaskField' })),
+      link('#/', 'home', 'Início'),
+      link('#/my-schedule', 'calendar', 'Minha agenda'),
+      h('div', { class: 'spacer' }),
+      userBox());
+    return;
+  }
 
   fill(sidebar, 
     h('a', { class: 'brand', href: '#/' }, h('img', { src: '/img/logo-taskfield.svg', alt: 'TaskField' })),
@@ -171,7 +190,11 @@ async function route() {
   try {
     let m;
     let view;
-    if (hash === '#/' || hash === '') view = await renderHome();
+    if (isTechnician()) { // Técnico: só o início e a própria agenda
+      if (hash === '#/my-schedule') view = await renderMySchedule();
+      else if (hash === '#/profile') view = await renderProfile();
+      else view = await renderTechHome();
+    } else if (hash === '#/' || hash === '') view = await renderHome();
     else if (hash === '#/tasks') view = await renderTasks();
     else if ((m = hash.match(/^#\/board\/(\d+)(?:\/card\/(\d+))?$/))) view = await renderBoard(Number(m[1]), m[2] ? Number(m[2]) : null);
     else if (hash === '#/schedule') view = await renderSchedule();

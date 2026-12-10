@@ -920,3 +920,20 @@ fieldset.readonly { border: 0; margin: 0; padding: 0; min-width: 0; display: con
 /* Perfis de acesso */
 .badge.purple { background: rgba(167, 139, 250, .16); color: #a78bfa; }
 .form-heading { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* Perfil Técnico */
+.tech-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 900px) { .tech-cols { grid-template-columns: 1fr; } }
+.tech-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
+@media (max-width: 600px) { .tech-grid { grid-template-columns: 1fr; } }
+.tech-row small { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin-bottom: 2px; }
+.tech-notes p { white-space: pre-wrap; margin: 4px 0 0; }
+.tech-block { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-sm); }
+.tech-block .when { flex: none; font-size: .8rem; color: var(--mute); min-width: 92px; }
+.tech-block .t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cal-cell.tech-off { background: repeating-linear-gradient(135deg, rgba(255, 181, 71, .06) 0 8px, transparent 8px 16px); }
+.tech-off-chip { --bc: var(--yellow); color: var(--yellow); background: rgba(255, 181, 71, .12) !important; cursor: default; }
+button.cal-event.tech-visit { text-align: left; border: 0; font: inherit; cursor: pointer; width: 100%; }
+.cal-event.tech-visit.confirmed { box-shadow: inset 3px 0 0 var(--cyan); }
+.cal-event.tech-visit.done { box-shadow: inset 3px 0 0 var(--green); opacity: .75; }
+.cal-event.tech-visit.late { box-shadow: inset 3px 0 0 var(--red); }

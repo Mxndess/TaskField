@@ -5,6 +5,10 @@ import { resetGeoConfig } from '../map.js';
 
 export async function renderUsers() {
   await loadUsers();
+  // Técnicos da agenda, para ligar um login ao perfil Técnico.
+  let techs = [];
+  try { techs = (await api.get('/api/technicians')).technicians; } catch {}
+  const techName = (id) => techs.find((t) => t.id === id)?.name || `técnico #${id}`;
   const tbody = h('tbody');
   // ---------- Backup ----------
   const backupBody = h('div', { class: 'panel-body' }, h('div', { class: 'spinner' }));
@@ -171,6 +175,7 @@ export async function renderUsers() {
       h('td', { class: 'hide-sm muted' }, u.email),
       h('td', null, h('div', { class: 'chips' }, u.role === 'admin'
         ? h('span', { class: 'badge orange', title: 'Poder total' }, 'Administrador')
+        : u.technician_id ? h('span', { class: 'badge', title: 'Vê só a própria agenda' }, `Técnico · ${techName(u.technician_id)}`)
         : (u.sectors || []).length ? u.sectors.map((s) => h('span', { class: `badge ${SECTOR_BADGE[s] || ''}` }, SECTOR_LABELS[s] || s))
           : h('span', { class: 'badge red', title: 'Edite o usuário e marque pelo menos um perfil' }, 'Sem perfil'))),
       h('td', null, h('span', { class: `badge ${u.active ? 'green' : 'red'}` }, u.active ? 'Ativo' : 'Desativado')),
@@ -198,11 +203,25 @@ export async function renderUsers() {
         { name: 'agendamento', label: 'Agendamento', type: 'checkbox', value: !!u?.sectors?.includes('agendamento'), hint: 'Técnicos, clientes e agenda. Único perfil (além do administrador) que vê e exporta valores em dinheiro.' },
         { name: 'marketing', label: 'Marketing', type: 'checkbox', value: !!u?.sectors?.includes('marketing'), hint: 'Marca, logos e materiais.' },
         { name: 'admin', label: 'Administrador', type: 'checkbox', value: u?.role === 'admin', hint: 'Poder total, inclusive usuários, configurações e lixeira.' },
+        { name: 'tecnico', label: 'Técnico', type: 'checkbox', value: !!u?.technician_id, hint: 'Vê só a própria agenda (sem valores), confirma e conclui as visitas dele e marca as próprias folgas. Não combina com outros perfis.' },
+        { name: 'technician_id', label: 'Qual técnico da agenda', type: 'select', value: u?.technician_id || '',
+          options: [['', techs.length ? 'Escolha o técnico…' : 'Nenhum técnico cadastrado'], ...techs.filter((t) => t.active || t.id === u?.technician_id).map((t) => [t.id, t.name])] },
       ].filter(Boolean),
-      onSubmit: async ({ suporte, agendamento, marketing, admin, ...v }) => {
+      // Técnico é exclusivo: ao marcar, desmarca os outros perfis e mostra a escolha do técnico.
+      extra: (inputs) => {
+        const others = ['suporte', 'agendamento', 'marketing', 'admin'].map((k) => inputs[k]);
+        const sync = () => { inputs.technician_id.parentElement.style.display = inputs.tecnico.checked ? '' : 'none'; };
+        inputs.tecnico.addEventListener('change', () => { if (inputs.tecnico.checked) others.forEach((x) => { x.checked = false; }); sync(); });
+        others.forEach((x) => x.addEventListener('change', () => { if (x.checked) { inputs.tecnico.checked = false; sync(); } }));
+        sync();
+        return null;
+      },
+      onSubmit: async ({ suporte, agendamento, marketing, admin, tecnico, technician_id, ...v }) => {
         const sectors = Object.entries({ suporte, agendamento, marketing }).filter(([, on]) => on).map(([k]) => k);
-        if (!admin && !sectors.length) throw new Error('Marque pelo menos um perfil.');
-        const body = { ...v, role: admin ? 'admin' : 'member', sectors };
+        if (tecnico && (admin || sectors.length)) throw new Error('O perfil Técnico não pode ser combinado com outros perfis.');
+        if (tecnico && !technician_id) throw new Error('Escolha qual técnico da agenda é este usuário.');
+        if (!admin && !sectors.length && !tecnico) throw new Error('Marque pelo menos um perfil.');
+        const body = { ...v, role: admin ? 'admin' : 'member', sectors, technician_id: tecnico ? Number(technician_id) : null };
         if (u) await api.patch(`/api/users/${u.id}`, body);
         else await api.post('/api/users', body);
         toast(u ? 'Usuário atualizado.' : 'Usuário criado.');

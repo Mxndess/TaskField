@@ -273,7 +273,7 @@ export const ROLE_LABELS = { admin: 'Administrador', member: 'Membro' };
 export const SECTOR_LABELS = { suporte: 'Suporte', agendamento: 'Agendamento', marketing: 'Marketing' };
 export const SECTOR_BADGE = { suporte: 'cyan', agendamento: 'green', marketing: 'purple' };
 /** Perfis de acesso por extenso: "Administrador" ou os setores ("Suporte · Marketing"). */
-export const profileLabel = (u) => (u?.role === 'admin' ? 'Administrador'
+export const profileLabel = (u) => (u?.role === 'admin' ? 'Administrador' : u?.technician_id ? 'Técnico'
   : (u?.sectors || []).map((s) => SECTOR_LABELS[s] || s).join(' · ') || 'Sem perfil');
 
 export const PRIORITIES = [

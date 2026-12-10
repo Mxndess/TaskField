@@ -200,6 +200,37 @@ function describeBlock(b) {
   return `${BLOCK_REASONS[b.reason] || 'Indisponível'}${time}${rec}${b.notes ? ` — ${b.notes}` : ''}`;
 }
 
+/** Cria um bloqueio (indisponibilidade) e devolve as visitas já marcadas que caem nele. */
+function createBlock(b, user, tech) {
+  const start = dateOrNull(b.start_date, 'início') || fail(400, 'Informe a data de início.');
+  let weekdays = null;
+  if (Array.isArray(b.weekdays) && b.weekdays.length) {
+    const days = [...new Set(b.weekdays.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+    if (!days.length) fail(400, 'Dias da semana inválidos.');
+    weekdays = days.join(',');
+  }
+  // Período simples: fim obrigatório (padrão = mesmo dia). Recorrente: fim opcional (sem fim = sempre).
+  let end = dateOrNull(b.end_date, 'fim');
+  if (!weekdays && !end) end = start;
+  if (end && end < start) fail(400, 'A data final deve ser igual ou depois da inicial.');
+  const startTime = timeOrNull(b.start_time, 'início');
+  const endTime = timeOrNull(b.end_time, 'fim');
+  if ((startTime === null) !== (endTime === null)) fail(400, 'Informe os dois horários, ou deixe o dia inteiro.');
+  if (startTime && endTime <= startTime) fail(400, 'O horário final deve ser depois do inicial.');
+  const reason = Object.hasOwn(BLOCK_REASONS, b.reason) ? b.reason : 'other';
+  const id = insert('technician_blocks', {
+    technician_id: tech.id, start_date: start, end_date: end, start_time: startTime, end_time: endTime,
+    weekdays, reason, notes: text(b.notes, 500), created_by: user.id,
+  });
+  const block = db.prepare('SELECT * FROM technician_blocks WHERE id = ?').get(id);
+  // Visitas já marcadas que caem no bloqueio (para remarcar).
+  const conflicts = db.prepare(`${APPT_SELECT} WHERE a.technician_id = ? AND a.status <> 'canceled' AND a.date >= ? AND (? IS NULL OR a.date <= ?)
+    ORDER BY a.date, a.start_time`).all(tech.id, start, end, end)
+    .filter((a) => blockApplies(block, a.date) && overlaps(a, block))
+    .map((a) => ({ id: a.id, date: a.date, start_time: a.start_time, end_time: a.end_time, client_name: a.client_name }));
+  return { block: { ...block, technician_name: tech.name, label: describeBlock(block) }, conflicts };
+}
+
 /**
  * Impede agendar um técnico indisponível. Só confere quando técnico, data ou horário mudam (ou a visita
  * sai de "cancelado"). Administrador pode forçar (force_block: true); fica registrado quem forçou.
@@ -861,39 +892,90 @@ export default function register(r) {
 
   r.post('/api/technician-blocks', async ({ req, user }) => {
     const b = await readJson(req);
-    const tech = getTech(intId(b.technician_id));
-    const start = dateOrNull(b.start_date, 'início') || fail(400, 'Informe a data de início.');
-    let weekdays = null;
-    if (Array.isArray(b.weekdays) && b.weekdays.length) {
-      const days = [...new Set(b.weekdays.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort();
-      if (!days.length) fail(400, 'Dias da semana inválidos.');
-      weekdays = days.join(',');
-    }
-    // Período simples: fim obrigatório (padrão = mesmo dia). Recorrente: fim opcional (sem fim = sempre).
-    let end = dateOrNull(b.end_date, 'fim');
-    if (!weekdays && !end) end = start;
-    if (end && end < start) fail(400, 'A data final deve ser igual ou depois da inicial.');
-    const startTime = timeOrNull(b.start_time, 'início');
-    const endTime = timeOrNull(b.end_time, 'fim');
-    if ((startTime === null) !== (endTime === null)) fail(400, 'Informe os dois horários, ou deixe o dia inteiro.');
-    if (startTime && endTime <= startTime) fail(400, 'O horário final deve ser depois do inicial.');
-    const reason = Object.hasOwn(BLOCK_REASONS, b.reason) ? b.reason : 'other';
-    const id = insert('technician_blocks', {
-      technician_id: tech.id, start_date: start, end_date: end, start_time: startTime, end_time: endTime,
-      weekdays, reason, notes: text(b.notes, 500), created_by: user.id,
-    });
-    const block = db.prepare('SELECT * FROM technician_blocks WHERE id = ?').get(id);
-    // Visitas já marcadas que caem no bloqueio (para remarcar).
-    const conflicts = db.prepare(`${APPT_SELECT} WHERE a.technician_id = ? AND a.status <> 'canceled' AND a.date >= ? AND (? IS NULL OR a.date <= ?)
-      ORDER BY a.date, a.start_time`).all(tech.id, start, end, end)
-      .filter((a) => blockApplies(block, a.date) && overlaps(a, block))
-      .map((a) => ({ id: a.id, date: a.date, start_time: a.start_time, end_time: a.end_time, client_name: a.client_name }));
-    return { block: { ...block, technician_name: tech.name, label: describeBlock(block) }, conflicts };
+    return createBlock(b, user, getTech(intId(b.technician_id)));
   });
 
   r.delete('/api/technician-blocks/:id', ({ params, user }) => {
     const id = intId(params.id);
     const b = db.prepare('SELECT * FROM technician_blocks WHERE id = ? AND deleted_at IS NULL').get(id) || fail(404, 'Bloqueio não encontrado.');
+    db.prepare("UPDATE technician_blocks SET deleted_at = datetime('now'), deleted_by = ? WHERE id = ?").run(user.id, b.id);
+    return { ok: true };
+  });
+
+  // ---------- Alertas para o Agendamento: folgas que caem sobre visitas já marcadas ----------
+  r.get('/api/schedule/block-alerts', () => {
+    const today = new Date().toLocaleDateString('sv-SE');
+    const blocks = db.prepare(`SELECT b.*, u.name AS created_by_name, u.technician_id AS created_by_technician FROM technician_blocks b
+      LEFT JOIN users u ON u.id = b.created_by WHERE b.deleted_at IS NULL AND (b.end_date IS NULL OR b.end_date >= ?)`).all(today);
+    if (!blocks.length) return { alerts: [] };
+    const appts = db.prepare(`${APPT_SELECT} WHERE a.status IN ('scheduled','confirmed') AND a.date >= ? AND a.technician_id IS NOT NULL
+      ORDER BY a.date, a.start_time LIMIT 2000`).all(today);
+    const alerts = [];
+    for (const a of appts) {
+      const b = blocks.find((x) => x.technician_id === a.technician_id && blockApplies(x, a.date) && overlaps(a, x));
+      if (b) alerts.push({ id: a.id, date: a.date, start_time: a.start_time, end_time: a.end_time, client_name: a.client_name,
+        technician_name: a.technician_name, block: describeBlock(b), by_technician: !!b.created_by_technician, created_by_name: b.created_by_name });
+    }
+    return { alerts: alerts.slice(0, 50) };
+  });
+
+  // ---------- Minha agenda (perfil Técnico): só o que é do técnico ligado ao usuário, sem valores ----------
+  const myTech = (user) => (user.technician_id ? getTech(user.technician_id) : fail(403, 'Este usuário não está ligado a um técnico.'));
+  const ownAppt = (user, id) => {
+    const tech = myTech(user);
+    const a = getAppt(intId(id));
+    if (a.technician_id !== tech.id) fail(404, 'Agendamento não encontrado.');
+    return a;
+  };
+
+  r.get('/api/my-schedule', ({ query, user }) => {
+    const tech = myTech(user);
+    const today = new Date().toLocaleDateString('sv-SE');
+    const plus = (n) => { const d = new Date(today + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+    const from = dateOrNull(query.get('from'), 'de') || plus(-7);
+    const to = dateOrNull(query.get('to'), 'até') || plus(90);
+    const now = new Date();
+    const appointments = withServices(db.prepare(`${APPT_SELECT} WHERE a.technician_id = ? AND a.status <> 'canceled' AND a.date BETWEEN ? AND ?
+      ORDER BY a.date, a.start_time IS NULL, a.start_time`).all(tech.id, from, to)).map((a) => ({ ...a, overdue: isOverdue(a, now) }));
+    const blocks = db.prepare(`SELECT b.*, u.name AS created_by_name FROM technician_blocks b LEFT JOIN users u ON u.id = b.created_by
+      WHERE b.technician_id = ? AND b.deleted_at IS NULL AND b.start_date <= ? AND (b.end_date IS NULL OR b.end_date >= ?) ORDER BY b.start_date`)
+      .all(tech.id, to, from).map((b) => ({ ...b, label: describeBlock(b), mine: b.created_by === user.id }));
+    return hideMoney({ technician: { id: tech.id, name: tech.name }, from, to, appointments, blocks, reasons: BLOCK_REASONS });
+  });
+
+  r.get('/api/my-schedule/appointments/:id', ({ params, user }) => {
+    const a = ownAppt(user, params.id);
+    return hideMoney({ appointment: { ...a, overdue: isOverdue(a) } });
+  });
+
+  // Confirmar ou dar baixa (concluir). Não muda data, cliente, serviços nem valores; a observação entra no fim das observações.
+  r.post('/api/my-schedule/appointments/:id/status', async ({ req, params, user }) => {
+    const cur = ownAppt(user, params.id);
+    const b = await readJson(req);
+    const today = new Date().toLocaleDateString('sv-SE');
+    if (!['confirmed', 'done'].includes(b.status)) fail(400, 'Status inválido.');
+    if (cur.status === 'canceled' || cur.status === 'done') fail(400, 'Esta visita já foi concluída ou cancelada. Fale com o Agendamento.');
+    if (b.status === 'confirmed' && cur.status !== 'scheduled') fail(400, 'Esta visita já está confirmada.');
+    if (b.status === 'done' && cur.date > today) fail(400, 'Só dá para concluir no dia da visita ou depois.');
+    const note = text(b.note, 1000);
+    const stamp = new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const notes = note ? `${cur.notes ? cur.notes + '\n' : ''}[${stamp} · ${user.name}] ${note}`.slice(0, 5000) : cur.notes;
+    saveAppointment({ ...cur, status: b.status, notes }, cur, user);
+    return hideMoney({ appointment: getAppt(cur.id) });
+  });
+
+  // Folgas: valem na hora e bloqueiam a agenda (o Agendamento não consegue marcar visita nesse horário; só administrador força).
+  r.post('/api/my-schedule/blocks', async ({ req, user }) => {
+    const tech = myTech(user);
+    const b = await readJson(req);
+    if (String(b.start_date || '') < new Date().toLocaleDateString('sv-SE')) fail(400, 'Marque a partir de hoje.');
+    return createBlock(b, user, tech);
+  });
+
+  r.delete('/api/my-schedule/blocks/:id', ({ params, user }) => {
+    const tech = myTech(user);
+    const b = db.prepare('SELECT * FROM technician_blocks WHERE id = ? AND deleted_at IS NULL').get(intId(params.id)) || fail(404, 'Folga não encontrada.');
+    if (b.technician_id !== tech.id || b.created_by !== user.id) fail(403, 'Você só pode apagar as folgas que você mesmo marcou. Fale com o Agendamento.');
     db.prepare("UPDATE technician_blocks SET deleted_at = datetime('now'), deleted_by = ? WHERE id = ?").run(user.id, b.id);
     return { ok: true };
   });

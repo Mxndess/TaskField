@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { h, icon, fill, fmtDate, dueStatus, todayISO, formModal, BOARD_COLORS, PRIORITIES, toast } from '../dom.js';
 import { STATUS, fmtMoney, openAppointment } from './schedule.js';
-import { state, refreshBoards, navigate, canSeeMoney } from '../app.js';
+import { state, refreshBoards, navigate, canSeeMoney, canEdit } from '../app.js';
 
 export function colorPicker(initial) {
   let value = initial || BOARD_COLORS[0];
@@ -73,16 +73,17 @@ export async function renderHome() {
   const el = h('div', { class: 'page' });
 
   async function load() {
-    const [{ cards }, , appts, pending, closing] = await Promise.all([
+    const [{ cards }, , appts, pending, closing, blockAlerts] = await Promise.all([
       api.get('/api/my-tasks'), refreshBoards(),
       safe(api.get(`/api/appointments?from=${today}&to=${tomorrow}`)),
       safe(api.get('/api/appointments?pending=1')),
       canSeeMoney() && safe(api.get(`/api/schedule/closing?month=${today.slice(0, 7)}`)),
+      canEdit('agendamento') && safe(api.get('/api/schedule/block-alerts')),
     ]);
-    draw(cards, appts?.appointments || null, pending?.appointments || null, closing);
+    draw(cards, appts?.appointments || null, pending?.appointments || null, closing, blockAlerts?.alerts || []);
   }
 
-  function draw(cards, appts, pending, closing) {
+  function draw(cards, appts, pending, closing, blockAlerts = []) {
     const late = cards.filter((c) => dueStatus(c.due_date) === 'late').length;
     const dueToday = cards.filter((c) => dueStatus(c.due_date) === 'today').length;
     const teamLate = state.boards.reduce((n, b) => n + (b.cards_late || 0), 0);
@@ -147,6 +148,15 @@ export async function renderHome() {
           h('p', { class: 'sub' }, `Hoje é ${longDate(today)}.`)),
         h('button', { class: 'btn orange', 'data-write': true, onclick: newBoardModal }, icon('plus'), 'Novo quadro')),
       kpis,
+      // Folga marcada (pelo técnico ou pelo escritório) num dia que já tinha visita: precisa remarcar.
+      blockAlerts.length > 0 && h('section', { class: 'panel', style: { marginBottom: '24px', borderColor: 'rgba(255, 107, 107, .45)' } },
+        h('div', { class: 'panel-head' }, icon('lock'), h('h3', { class: 'grow' }, 'Remarcar: técnico indisponível'),
+          h('span', { class: 'badge red' }, `${blockAlerts.length} visita(s)`)),
+        h('div', { class: 'day-list' }, blockAlerts.map((x) => h('button', { class: 'day-visit', onclick: () => openAppointment({ id: x.id }, load) },
+          h('span', { class: 'when mono' }, `${fmtDate(x.date)} ${x.start_time || ''}`),
+          h('span', { class: 't' }, h('b', null, `${x.technician_name} · ${x.client_name || 'sem cliente'}`),
+            h('small', null, `${x.block}${x.by_technician ? ` (marcado pelo técnico${x.created_by_name ? `: ${x.created_by_name}` : ''})` : ''}`)),
+          h('span', { class: 'badge red' }, 'Remarcar'))))),
       h('div', { class: 'home-grid' },
         h('div', { class: 'stack', style: { gap: '24px', minWidth: 0 } },
           agenda,

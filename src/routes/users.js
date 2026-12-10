@@ -2,6 +2,19 @@ import { db } from '../db.js';
 import { fail, intId, readJson, str } from '../http.js';
 import { hashPassword, validatePassword, requireAdmin, publicUser, ROLES, normalizeSectors } from '../auth.js';
 
+/** Perfil Técnico: valida o técnico escolhido (existe e não tem outro login). null = sem técnico. */
+function techFor(v, userId = 0) {
+  if (v === null || v === undefined || v === '' || v === false) return null;
+  const id = intId(v);
+  const t = db.prepare('SELECT id, name FROM technicians WHERE id = ?').get(id);
+  if (!t) fail(400, 'Técnico não encontrado.');
+  const other = db.prepare('SELECT name FROM users WHERE technician_id = ? AND id <> ?').get(id, userId);
+  if (other) fail(409, `O técnico ${t.name} já está ligado ao usuário ${other.name}.`);
+  return id;
+}
+const PROFILE_MSG = 'Marque pelo menos um perfil: Suporte, Agendamento, Marketing, Administrador ou Técnico.';
+const TECH_ALONE = 'O perfil Técnico não pode ser combinado com outros perfis.';
+
 export default function register(r) {
   // Todos os usuários logados podem ver a lista (para atribuir tarefas).
   r.get('/api/users', () => ({
@@ -16,10 +29,12 @@ export default function register(r) {
     const password = validatePassword(b.password);
     const role = ROLES.includes(b.role) ? b.role : 'member';
     const sectors = normalizeSectors(b.sectors);
-    if (role !== 'admin' && !sectors) fail(400, 'Marque pelo menos um perfil: Suporte, Agendamento, Marketing ou Administrador.');
+    const techId = techFor(b.technician_id);
+    if (techId && (role === 'admin' || sectors)) fail(400, TECH_ALONE);
+    if (role !== 'admin' && !sectors && !techId) fail(400, PROFILE_MSG);
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) fail(409, 'Já existe um usuário com esse e-mail.');
-    const { lastInsertRowid } = db.prepare('INSERT INTO users (name, email, password_hash, role, sectors) VALUES (?,?,?,?,?)')
-      .run(name, email, hashPassword(password), role, role === 'admin' ? '' : sectors);
+    const { lastInsertRowid } = db.prepare('INSERT INTO users (name, email, password_hash, role, sectors, technician_id) VALUES (?,?,?,?,?,?)')
+      .run(name, email, hashPassword(password), role, role === 'admin' ? '' : sectors, techId);
     return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(lastInsertRowid)) };
   });
 
@@ -44,7 +59,13 @@ export default function register(r) {
     }
     const nextRole = b.role !== undefined ? (ROLES.includes(b.role) ? b.role : 'member') : target.role;
     const nextSectors = b.sectors !== undefined ? normalizeSectors(b.sectors) : target.sectors;
-    if (nextRole !== 'admin' && !nextSectors) fail(400, 'Marque pelo menos um perfil: Suporte, Agendamento, Marketing ou Administrador.');
+    const nextTech = b.technician_id !== undefined ? techFor(b.technician_id, id) : target.technician_id;
+    if (nextTech && (nextRole === 'admin' || nextSectors)) fail(400, TECH_ALONE);
+    if (nextRole !== 'admin' && !nextSectors && !nextTech) fail(400, PROFILE_MSG);
+    if (b.technician_id !== undefined && nextTech !== target.technician_id) {
+      db.prepare('UPDATE users SET technician_id = ? WHERE id = ?').run(nextTech, id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id); // troca de perfil Técnico: novo login
+    }
     if (b.role !== undefined) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(nextRole, id);
     if (b.sectors !== undefined || b.role !== undefined) db.prepare('UPDATE users SET sectors = ? WHERE id = ?').run(nextRole === 'admin' ? '' : nextSectors, id);
     if (b.active !== undefined) {
