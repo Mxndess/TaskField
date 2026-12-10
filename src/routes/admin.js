@@ -4,6 +4,7 @@ import { requireAdmin } from '../auth.js';
 import { backupStatus, runBackup } from '../backup.js';
 import { updateStatus, applyUpdate } from '../update.js';
 import { googleStatus, saveGoogle, testGoogle } from '../google.js';
+import { httpsStatus, saveHttps, renewHttps } from '../https.js';
 
 export default function register(r) {
   // ---------- Google Maps (a chave nunca volta para o navegador, só um trecho mascarado) ----------
@@ -22,6 +23,23 @@ export default function register(r) {
     requireAdmin(user);
     if (!googleStatus().configured) fail(400, 'Salve a chave antes de testar.');
     return testGoogle();
+  });
+
+  // ---------- Acesso pela internet (HTTPS com certificado automático) ----------
+  r.get('/api/admin/https', async ({ user }) => {
+    requireAdmin(user);
+    return httpsStatus();
+  });
+
+  r.patch('/api/admin/https', async ({ req, user }) => {
+    requireAdmin(user);
+    const b = await readJson(req);
+    try { return await saveHttps({ domain: b.domain, enabled: b.enabled }, user.id); } catch (e) { fail(400, e.message); }
+  });
+
+  r.post('/api/admin/https/renew', async ({ user }) => {
+    requireAdmin(user);
+    try { return await renewHttps(); } catch (e) { fail(400, e.message); }
   });
 
   // ---------- Atualização do sistema (git pull + reinício) ----------

@@ -25,6 +25,7 @@ import { scheduleBackups } from './src/backup.js';
 import { DATA_DIR } from './src/db.js';
 import { registerMcp } from './src/mcp.js';
 import { watchAddresses } from './src/network.js';
+import { startHttps } from './src/https.js';
 import { existsSync, readFileSync } from 'node:fs';
 
 // Depois de migrar para outro computador, a cópia antiga não pode voltar a funcionar (os dados se dividiriam).
@@ -99,13 +100,15 @@ function sameOrigin(req) {
   try { return new URL(origin).host === req.headers.host; } catch { return false; }
 }
 
-const server = createServer((req, res) => {
-  // Nenhuma requisição, por mais estranha, pode derrubar o servidor: qualquer erro vira resposta 400/500.
+// Nenhuma requisição, por mais estranha, pode derrubar o servidor: qualquer erro vira resposta 400/500.
+// O mesmo tratador atende a porta normal (rede do escritório) e o HTTPS (internet).
+const onRequest = (req, res) => {
   handle(req, res).catch((err) => {
     console.error('Erro inesperado:', err);
     if (!res.headersSent) { try { res.writeHead(500).end(); } catch { /* conexão já fechada */ } } else res.end();
   });
-});
+};
+const server = createServer(onRequest);
 
 async function handle(req, res) {
   let url;
@@ -147,4 +150,5 @@ server.listen(PORT, HOST, () => {
   console.log(`TaskField rodando em http://localhost:${PORT}`);
   console.log(`Dados em: ${DATA_DIR}`);
   watchAddresses(PORT);
+  startHttps(onRequest);
 });

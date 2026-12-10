@@ -155,6 +155,62 @@ export async function renderUsers() {
     renderGoogle(st);
   }
 
+  // ---------- Acesso pela internet (HTTPS) ----------
+  const webBody = h('div', { class: 'panel-body' }, h('div', { class: 'spinner' }));
+  const webPanel = h('div', { class: 'panel', style: { marginTop: '20px' } },
+    h('div', { class: 'panel-head' }, icon('lock'), h('h3', { class: 'grow' }, 'Acesso pela internet (HTTPS)')), webBody);
+  let webPoll = null;
+
+  function renderWeb(st) {
+    const line = (label, value) => h('div', { class: 'kv' }, h('span', { class: 'faint' }, label), h('span', null, value));
+    const url = st.domain ? `https://${st.domain}` : '';
+    const domainInput = h('input', { class: 'input grow', value: st.domain || '', placeholder: 'planner.suaempresa.com.br', autocomplete: 'off' });
+    const save = async (enabled) => {
+      if (enabled && !(await confirmDialog(`Ativar o acesso por ${'https://' + (domainInput.value.trim() || '…')}? O Planner vai abrir as portas ${st.httpsPort} e ${st.acmePort} neste PC e pedir o certificado ao Let's Encrypt.`, { okText: 'Ativar', danger: false }))) return;
+      try { renderWeb(await api.patch('/api/admin/https', { domain: domainInput.value.trim(), enabled })); toast(enabled ? 'Ativando…' : 'Acesso pela internet desligado.'); watchWeb(); } catch (e) { toastError(e); }
+    };
+    const renew = async () => {
+      try { renderWeb(await api.post('/api/admin/https/renew')); toast('Pedindo um certificado novo…'); watchWeb(); } catch (e) { toastError(e); }
+    };
+    const STATUS = {
+      off: h('span', { class: 'badge' }, 'Desligado'),
+      issuing: h('span', null, h('span', { class: 'badge orange' }, 'Emitindo certificado…'), ' ', h('span', { class: 'spinner sm', style: { display: 'inline-block', verticalAlign: 'middle' } })),
+      active: h('span', null, h('span', { class: 'badge green' }, 'No ar'), ' ', h('a', { href: url, target: '_blank', rel: 'noopener', class: 'mono small' }, url)),
+      error: h('span', { class: 'badge red' }, 'Com problema'),
+    };
+    const portProblems = Object.entries(st.ports || {}).filter(([, v]) => v !== 'ok').map(([, v]) => v);
+    fill(webBody, h('div', { class: 'stack', style: { gap: '10px' } },
+      line('Situação', STATUS[st.status] || STATUS.off),
+      st.error && h('p', { class: 'form-error', style: { margin: 0 } }, st.error),
+      portProblems.length > 0 && !st.error && h('p', { class: 'form-error', style: { margin: 0 } }, portProblems.join('; ')),
+      st.cert && line('Certificado', h('span', null, `válido até ${fmtDate(st.cert.validTo.slice(0, 10))}`, h('span', { class: 'faint small' }, ` · ${st.cert.issuer}${st.cert.matches ? '' : ' · não é deste endereço'} · renova sozinho 30 dias antes`))),
+      st.domain && line('DNS', st.dns?.ips ? h('span', { class: 'mono small' }, `${st.domain} → ${st.dns.ips.join(', ')}`) : h('span', { class: 'warn-text small' }, st.dns?.error || '—')),
+      st.staging && line('Modo', h('span', { class: 'badge orange' }, 'Teste (certificado não confiável)')),
+      h('div', { class: 'row' }, domainInput,
+        st.enabled
+          ? [h('button', { class: 'btn sm', onclick: () => save(true) }, icon('check'), 'Salvar'),
+            h('button', { class: 'btn ghost sm', onclick: renew, disabled: st.status === 'issuing' }, 'Renovar agora'),
+            h('button', { class: 'btn ghost sm danger', onclick: () => save(false) }, 'Desligar')]
+          : h('button', { class: 'btn sm', onclick: () => save(true) }, icon('check'), 'Ativar')),
+      h('p', { class: 'faint small' },
+        `Para funcionar: (1) um registro DNS tipo A com esse endereço apontando para o IP de internet do escritório; `,
+        `(2) no roteador, encaminhar as portas ${st.acmePort} e ${st.httpsPort} para este PC (com o IP local dele reservado no roteador). `,
+        `O certificado é gratuito e renovado automaticamente. Pela rede do escritório, o endereço de sempre continua funcionando.`)));
+  }
+
+  async function loadWeb() {
+    try { const st = await api.get('/api/admin/https'); renderWeb(st); return st; } catch (e) { fill(webBody, h('p', { class: 'form-error' }, e.message)); return null; }
+  }
+  // Enquanto o certificado está sendo emitido, atualiza a situação a cada 3 segundos.
+  function watchWeb() {
+    clearTimeout(webPoll);
+    webPoll = setTimeout(async () => {
+      if (!webBody.isConnected) return;
+      const st = await loadWeb();
+      if (st?.status === 'issuing') watchWeb();
+    }, 3000);
+  }
+
   const el = h('div', { class: 'page', style: { maxWidth: '980px' } },
     h('div', { class: 'page-head' },
       h('div', { class: 'grow' },
@@ -166,6 +222,7 @@ export async function renderUsers() {
         h('thead', null, h('tr', null, h('th', null, 'Nome'), h('th', { class: 'hide-sm' }, 'E-mail'), h('th', null, 'Perfil'), h('th', null, 'Status'), h('th', null, ''))),
         tbody)),
     gPanel,
+    webPanel,
     backupPanel,
     updPanel);
 
@@ -254,5 +311,6 @@ export async function renderUsers() {
   loadGoogle();
   loadBackup();
   loadUpdate(false);
+  loadWeb().then((st) => { if (st?.status === 'issuing') watchWeb(); });
   return { el, refresh: reload }; // refresh: tempo real recarrega os dados sem perder filtros
 }

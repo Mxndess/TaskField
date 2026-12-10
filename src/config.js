@@ -31,5 +31,8 @@ export const config = {
   backupDir: process.env.BACKUP_DIR || file.backupDir || null,
   backupKeep: num(process.env.BACKUP_KEEP ?? file.backupKeep, 30),
   backupEveryHours: num(process.env.BACKUP_EVERY_HOURS ?? file.backupEveryHours, 24),
+  // Acesso pela internet (ligado em Usuários → "Acesso pela internet"): portas do HTTPS e da conferência do certificado.
+  httpsPort: num(process.env.HTTPS_PORT ?? file.httpsPort, 443),
+  acmePort: num(process.env.ACME_HTTP_PORT ?? file.acmePort, 80),
   trustProxy: ['1', 'true'].includes(String(process.env.TRUST_PROXY ?? file.trustProxy ?? '').toLowerCase()),
 };
