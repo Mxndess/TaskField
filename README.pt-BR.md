@@ -127,6 +127,32 @@ Quem está com o Planner aberto vê na hora o que outra pessoa altera (quadros, 
 
 A tela não atrapalha quem está mexendo: com uma janela aberta, um menu, um arraste ou um campo em edição, a atualização espera e é aplicada logo depois, mantendo filtros e posição. Se o servidor reiniciar, o navegador reconecta sozinho. Se o perfil de alguém mudar, a tela dessa pessoa se ajusta na hora.
 
+## Acesso pela internet (HTTPS)
+
+O próprio Planner pede e renova um certificado gratuito do **Let's Encrypt**. Nenhum programa extra é instalado. Para ligar, vá em **Usuários → Acesso pela internet (HTTPS)** (só administrador), informe o endereço, por exemplo `planner.suaempresa.com.br`, e clique em **Ativar**.
+
+Antes de ativar:
+
+1. **DNS:** crie um registro **A** com esse endereço apontando para o IP de internet do escritório.
+2. **Roteador:** reserve o IP local do PC do servidor e encaminhe as portas **80** e **443** para ele.
+
+Como funciona:
+
+- **Porta 443:** o Planner pela internet, com o certificado.
+- **Porta 80:** responde à conferência do Let's Encrypt e redireciona todo o resto para o HTTPS.
+- **Porta de sempre (3000):** continua em `http://` para a rede do escritório.
+- O certificado vale 90 dias e é renovado sozinho quando faltam 30. A troca acontece sem reiniciar e sem derrubar ninguém. Se a renovação falhar, o Planner tenta de novo a cada 3 horas e mostra o motivo na tela.
+- O certificado e a chave ficam em `dataDir/tls/`. A conta do Let's Encrypt fica no banco.
+- As portas podem ser trocadas com `httpsPort` e `acmePort` no `planner.config.json`, ou com as variáveis `HTTPS_PORT` e `ACME_HTTP_PORT`. O Let's Encrypt sempre confere pela porta 80 externa; se mudar `acmePort`, encaminhe no roteador a porta 80 externa para ela.
+
+## Segurança para acesso pela internet
+
+- **Login:** 10 senhas erradas seguidas do mesmo IP, ou 10 erradas na mesma conta (vindas de qualquer lugar), bloqueiam novas tentativas por 15 minutos. Na troca de senha, 5 erros da senha atual também bloqueiam. Cada login recusado fica registrado no log com o e-mail e o IP.
+- **Trocar a senha** desconecta a conta de todos os outros aparelhos.
+- **HTTPS:** quando o acesso é por HTTPS, o cookie de login sai marcado como `Secure` e o navegador recebe `Strict-Transport-Security` (passa a usar só HTTPS por 1 ano). Pela rede local, em `http://`, nada muda.
+- **Estabilidade:** nenhuma requisição malformada derruba o servidor. Erros inesperados ficam no log e a pessoa recebe um erro 400 ou 500.
+- Sessões vencidas são apagadas do banco junto com a limpeza da lixeira.
+
 ## Calendário e relatórios
 
 - **Calendário mensal**: mostra as tarefas no dia do prazo. Arrastar uma tarefa para outro dia muda o prazo, e clicar abre o detalhe sem sair do calendário. Há filtros por quadro e por pessoa, e o calendário também mostra os lançamentos de firmware e as atualizações em campo. No celular, vira uma lista por dia
