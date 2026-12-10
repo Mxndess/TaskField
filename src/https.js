@@ -1,16 +1,17 @@
 // Acesso pela internet com HTTPS: o próprio Planner pede e renova o certificado gratuito (Let's Encrypt).
-// Ligado em Usuários → "Acesso pela internet". Portas: 443 (HTTPS) e 80 (conferência do certificado e
-// redirecionamento para o HTTPS). A porta normal (3000) continua igual para a rede do escritório.
+// Ligado em Usuários → "Acesso pela internet". Portas: 443 (HTTPS e, se preciso, a conferência do certificado)
+// e 80 (conferência alternativa e redirecionamento para o HTTPS). A porta normal (3000) segue igual na rede local.
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
+import { createServer as createNetServer } from 'node:net';
 import { X509Certificate } from 'node:crypto';
-import { createSecureContext } from 'node:tls';
+import { createSecureContext, createServer as createTlsServer } from 'node:tls';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { resolve4 } from 'node:dns/promises';
 import { join } from 'node:path';
 import { DATA_DIR, getSetting, setSetting } from './db.js';
 import { config } from './config.js';
-import { AcmeClient, LETSENCRYPT, newKeyPem } from './acme.js';
+import { AcmeClient, LETSENCRYPT, newKeyPem, buildAlpnCert } from './acme.js';
 
 const TLS_DIR = join(DATA_DIR, 'tls');
 const RENEW_DAYS = 30;            // renova quando faltar menos que isso
@@ -18,9 +19,12 @@ const CHECK_EVERY_MS = 12 * 3600e3;
 const RETRY_AFTER_FAIL_MS = 3 * 3600e3; // o Let's Encrypt limita falhas por hora: não insistir demais
 const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
-const challenges = new Map();     // token -> resposta (consultado pela porta 80)
+const httpTokens = new Map();     // http-01: token -> resposta (consultado pela porta 80)
+const alpnContexts = new Map();   // tls-alpn-01: domínio -> contexto TLS com o certificado temporário
 let handler = null;               // o mesmo tratador de requisições da porta normal
-let httpSrv = null, httpsSrv = null;
+let httpSrv = null;               // porta 80
+let frontSrv = null;              // porta 443: recebe a conexão e entrega ao servidor certo
+let httpsSrv = null;              // o Planner com o certificado (sem porta própria: recebe do frontSrv)
 let timer = null;
 let busy = null;
 const state = { status: 'off', error: null, lastAttempt: null, nextAttempt: null, ports: {} };
@@ -59,13 +63,13 @@ function listen(server, port, label) {
   });
 }
 
-/** Porta 80: responde à conferência do Let's Encrypt e manda todo o resto para o HTTPS. */
+/** Porta 80: responde à conferência http-01 e manda todo o resto para o HTTPS. */
 async function startHttp(domain) {
   if (httpSrv) return;
   httpSrv = createHttpServer((req, res) => {
     const m = /^\/\.well-known\/acme-challenge\/([A-Za-z0-9_-]+)$/.exec(req.url.split('?')[0]);
     if (m) {
-      const answer = challenges.get(m[1]);
+      const answer = httpTokens.get(m[1]);
       res.writeHead(answer ? 200 : 404, { 'Content-Type': 'text/plain' }).end(answer || 'Não encontrado');
       return;
     }
@@ -76,18 +80,71 @@ async function startHttp(domain) {
   if (!(await listen(httpSrv, config.acmePort, 'http'))) httpSrv = null;
 }
 
-/** Porta 443: o Planner de verdade, com o certificado. Troca o certificado sem derrubar ninguém. */
-async function startOrReloadHttps(cert) {
+/**
+ * Lê o início da conexão TLS (ClientHello) e devolve o nome pedido (SNI) e os protocolos oferecidos (ALPN).
+ * Assim dá para separar o Let's Encrypt conferindo (ALPN "acme-tls/1") de uma pessoa abrindo o Planner.
+ */
+export function parseClientHello(buf) {
+  try {
+    if (buf[0] !== 0x16 || buf[5] !== 0x01) return null;
+    let p = 5 + 4 + 2 + 32;
+    p += 1 + buf[p];                         // session id
+    p += 2 + buf.readUInt16BE(p);            // cipher suites
+    p += 1 + buf[p];                         // compression
+    const end = Math.min(buf.length, p + 2 + buf.readUInt16BE(p));
+    p += 2;
+    const out = { sni: null, alpn: [] };
+    while (p + 4 <= end) {
+      const type = buf.readUInt16BE(p), len = buf.readUInt16BE(p + 2);
+      const d = buf.subarray(p + 4, p + 4 + len);
+      if (type === 0x0000 && d.length > 5 && d[2] === 0) out.sni = d.subarray(5, 5 + d.readUInt16BE(3)).toString('latin1').toLowerCase();
+      if (type === 0x0010) for (let q = 2; q < d.length; q += 1 + d[q]) out.alpn.push(d.subarray(q + 1, q + 1 + d[q]).toString('latin1'));
+      p += 4 + len;
+    }
+    return out;
+  } catch { return null; }
+}
+
+/** Porta 443: abre já na ativação (antes do certificado), para a conferência tls-alpn-01 funcionar. */
+async function startFront() {
+  if (frontSrv) return;
+  const challengeSrv = createTlsServer({
+    ALPNProtocols: ['acme-tls/1'],
+    SNICallback: (name, cb) => cb(null, alpnContexts.get(String(name).toLowerCase()) || null),
+  }, (sock) => sock.end());
+  challengeSrv.on('tlsClientError', () => {});
+  frontSrv = createNetServer((socket) => {
+    socket.setTimeout(15000, () => socket.destroy());
+    socket.on('error', () => {});
+    socket.once('data', (first) => {
+      socket.pause();
+      socket.setTimeout(0);
+      const hello = parseClientHello(first);
+      socket.unshift(first);
+      const isChallenge = hello?.alpn.includes('acme-tls/1') && alpnContexts.has(hello.sni);
+      const target = isChallenge ? challengeSrv : httpsSrv;
+      if (!target) { socket.destroy(); return; }   // ainda sem certificado: nada a servir
+      // Sem socket.resume(): o servidor TLS passa a ler direto da conexão (com o trecho devolvido pelo unshift);
+      // um resume() aqui despejaria esse trecho em lugar nenhum e a conexão travaria.
+      target.emit('connection', socket);
+    });
+  });
+  if (!(await listen(frontSrv, config.httpsPort, 'https'))) frontSrv = null;
+}
+
+/** O Planner com o certificado. Troca o certificado sem derrubar ninguém. */
+function loadCert(cert) {
   const ctx = { key: cert.key, cert: cert.pem };
   if (httpsSrv) { httpsSrv.setSecureContext(ctx); return; }
-  createSecureContext(ctx); // valida antes de abrir a porta
+  createSecureContext(ctx); // valida antes de usar
   httpsSrv = createHttpsServer({ ...ctx, minVersion: 'TLSv1.2' }, handler);
-  if (!(await listen(httpsSrv, config.httpsPort, 'https'))) httpsSrv = null;
+  httpsSrv.on('tlsClientError', () => {});
 }
 
 function closeAll() {
-  for (const s of [httpSrv, httpsSrv]) { if (s) { s.close(); s.closeAllConnections?.(); } }
-  httpSrv = httpsSrv = null;
+  for (const s of [httpSrv, frontSrv]) { if (s) { s.close(); s.closeAllConnections?.(); } }
+  httpsSrv?.closeAllConnections?.();
+  httpSrv = frontSrv = httpsSrv = null;
   state.ports = {};
   clearTimeout(timer); timer = null;
 }
@@ -99,56 +156,77 @@ function schedule(ms) {
   timer.unref();
 }
 
+const solvers = (domain) => ({
+  'tls-alpn-01': {
+    type: 'tls-alpn-01',
+    present: (token, keyAuth) => { const c = buildAlpnCert(domain, keyAuth); alpnContexts.set(domain, createSecureContext({ key: c.key, cert: c.cert })); },
+    cleanup: () => alpnContexts.delete(domain),
+  },
+  'http-01': {
+    type: 'http-01',
+    present: (token, keyAuth) => httpTokens.set(token, keyAuth),
+    cleanup: () => httpTokens.clear(),
+  },
+});
+
 /** Garante portas abertas e certificado válido; pede um novo se faltar ou estiver vencendo. */
 async function ensure({ force = false } = {}) {
   if (busy) return busy;
   busy = (async () => {
     const s = settings();
     if (!s.enabled || !s.domain) { closeAll(); state.status = 'off'; state.error = null; return; }
+    await startFront();
     await startHttp(s.domain);
     let cert = certInfo(s.domain);
-    if (cert?.matches) await startOrReloadHttps(cert);
+    if (cert?.matches) loadCert(cert);
     const daysLeft = cert ? (cert.validTo - Date.now()) / 864e5 : -1;
     if (!force && cert?.matches && daysLeft > RENEW_DAYS) {
-      state.status = httpsSrv ? 'active' : 'error';
-      if (httpsSrv) state.error = null;
-      else state.error = `Certificado ok, mas ${state.ports.https || 'a porta HTTPS não abriu'}.`;
+      state.status = frontSrv ? 'active' : 'error';
+      state.error = frontSrv ? null : `Certificado ok, mas ${state.ports.https || 'a porta HTTPS não abriu'}.`;
       schedule(CHECK_EVERY_MS);
       return;
     }
-    if (!httpSrv) {
+    // Conferência: primeiro pela 443 (tls-alpn-01); se falhar, pela 80 (http-01).
+    const methods = [frontSrv && 'tls-alpn-01', httpSrv && 'http-01'].filter(Boolean);
+    if (!methods.length) {
       state.status = 'error';
-      state.error = `Não dá para emitir o certificado: ${state.ports.http}.`;
+      state.error = `Não dá para emitir o certificado: ${state.ports.https}; ${state.ports.http}.`;
       schedule(RETRY_AFTER_FAIL_MS);
       return;
     }
     state.status = 'issuing';
     state.lastAttempt = new Date().toISOString();
-    try {
-      log(`pedindo certificado para ${s.domain}…`);
-      const acc = getSetting('acme_account', null);
-      let accountKey = acc?.directory === directoryUrl() ? acc.key : null;
-      if (!accountKey) accountKey = newKeyPem();
-      const client = new AcmeClient({ directoryUrl: directoryUrl(), accountKeyPem: accountKey, kid: acc?.directory === directoryUrl() ? acc.kid : null, log });
-      const certKey = newKeyPem();
-      const pem = await client.issue(s.domain, certKey, challenges);
-      setSetting('acme_account', { directory: directoryUrl(), key: accountKey, kid: client.kid });
-      const f = files(s.domain);
-      writeAtomic(f.key, certKey);
-      writeAtomic(f.cert, pem);
-      cert = certInfo(s.domain);
-      await startOrReloadHttps(cert);
-      log(`certificado emitido, válido até ${cert.validTo.toLocaleDateString('pt-BR')}.`);
-      state.status = httpsSrv ? 'active' : 'error';
-      state.error = httpsSrv ? null : `Certificado emitido, mas ${state.ports.https}.`;
-      schedule(CHECK_EVERY_MS);
-    } catch (e) {
-      log(`falha ao emitir: ${e.message}`);
-      state.error = e.message;
-      // Se já existe um certificado ainda válido, o HTTPS segue funcionando com ele.
-      state.status = httpsSrv ? 'active' : 'error';
-      schedule(RETRY_AFTER_FAIL_MS);
+    const errors = [];
+    const acc = getSetting('acme_account', null);
+    const sameDir = acc?.directory === directoryUrl();
+    const accountKey = (sameDir && acc.key) || newKeyPem();
+    const client = new AcmeClient({ directoryUrl: directoryUrl(), accountKeyPem: accountKey, kid: sameDir ? acc.kid : null, log });
+    for (const method of methods) {
+      try {
+        log(`pedindo certificado para ${s.domain} (conferência ${method === 'tls-alpn-01' ? 'pela porta 443' : 'pela porta 80'})…`);
+        const certKey = newKeyPem();
+        const pem = await client.issue(s.domain, certKey, solvers(s.domain)[method]);
+        setSetting('acme_account', { directory: directoryUrl(), key: accountKey, kid: client.kid });
+        const f = files(s.domain);
+        writeAtomic(f.key, certKey);
+        writeAtomic(f.cert, pem);
+        cert = certInfo(s.domain);
+        loadCert(cert);
+        log(`certificado emitido, válido até ${cert.validTo.toLocaleDateString('pt-BR')}.`);
+        state.status = 'active';
+        state.error = null;
+        schedule(CHECK_EVERY_MS);
+        return;
+      } catch (e) {
+        log(`falha (${method}): ${e.message}`);
+        errors.push(e.message);
+        if (client.kid) setSetting('acme_account', { directory: directoryUrl(), key: accountKey, kid: client.kid });
+      }
     }
+    state.error = errors.join(' — Tentativa alternativa: ');
+    // Se já existe um certificado ainda válido, o HTTPS segue funcionando com ele.
+    state.status = httpsSrv && frontSrv ? 'active' : 'error';
+    schedule(RETRY_AFTER_FAIL_MS);
   })().finally(() => { busy = null; });
   return busy;
 }

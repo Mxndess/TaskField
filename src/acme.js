@@ -1,6 +1,9 @@
-// Cliente ACME (RFC 8555) mínimo, sem dependências: pede certificados gratuitos ao Let's Encrypt
-// usando o desafio http-01 (o Let's Encrypt acessa http://DOMINIO/.well-known/acme-challenge/TOKEN pela porta 80).
-import { createHash, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
+// Cliente ACME (RFC 8555) mínimo, sem dependências: pede certificados gratuitos ao Let's Encrypt.
+// Dois jeitos de provar que o endereço é nosso:
+//  - tls-alpn-01 (RFC 8737): o Let's Encrypt conecta na porta 443 pedindo o protocolo "acme-tls/1" e recebe
+//    um certificado temporário especial. Só precisa da porta 443 (a Vivo, por exemplo, bloqueia a 80).
+//  - http-01: o Let's Encrypt acessa http://DOMINIO/.well-known/acme-challenge/TOKEN pela porta 80.
+import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 
 export const LETSENCRYPT = 'https://acme-v02.api.letsencrypt.org/directory';
 
@@ -38,6 +41,33 @@ function oid(str) {
     out.push(...enc);
   }
   return tlv(0x06, Buffer.from(out));
+}
+
+const pem = (label, der) => `-----BEGIN ${label}-----\n${der.toString('base64').match(/.{1,64}/g).join('\n')}\n-----END ${label}-----\n`;
+const utcTime = (d) => tlv(0x17, Buffer.from(d.toISOString().replace(/[-:T]/g, '').slice(2, 14) + 'Z'));
+
+/**
+ * Certificado temporário do desafio tls-alpn-01: autoassinado, com o domínio no SAN e a extensão
+ * crítica acmeIdentifier (1.3.6.1.5.5.7.1.31) contendo o SHA-256 da resposta do desafio.
+ */
+export function buildAlpnCert(domain, keyAuthorization) {
+  const keyPem = newKeyPem();
+  const spki = createPublicKey(keyPem).export({ type: 'spki', format: 'der' });
+  const name = seq(set(seq(oid('2.5.4.3'), tlv(0x0c, Buffer.from(domain)))));
+  const ecdsaSha256 = seq(oid('1.2.840.10045.4.3.2'));
+  const serial = randomBytes(8); serial[0] &= 0x7f;
+  const now = Date.now();
+  const digest = createHash('sha256').update(keyAuthorization).digest();
+  const exts = seq(
+    seq(oid('2.5.29.17'), tlv(0x04, seq(tlv(0x82, Buffer.from(domain))))),
+    seq(oid('1.3.6.1.5.5.7.1.31'), tlv(0x01, Buffer.from([0xff])), tlv(0x04, tlv(0x04, digest))),
+  );
+  const tbs = seq(
+    tlv(0xa0, tlv(0x02, Buffer.from([2]))), tlv(0x02, serial), ecdsaSha256, name,
+    seq(utcTime(new Date(now - 3600e3)), utcTime(new Date(now + 7 * 864e5))), name, spki, tlv(0xa3, exts),
+  );
+  const cert = seq(tbs, ecdsaSha256, tlv(0x03, Buffer.concat([Buffer.from([0]), sign('sha256', tbs, keyPem)])));
+  return { key: keyPem, cert: pem('CERTIFICATE', cert) };
 }
 
 /** CSR em DER para um único domínio (CN + subjectAltName), assinado com a chave EC do certificado. */
@@ -127,24 +157,25 @@ export class AcmeClient {
   }
 
   /**
-   * Emite um certificado para `domain`. `challenges` é um Map que o servidor da porta 80 consulta
-   * (token -> resposta) enquanto o Let's Encrypt confere.
+   * Emite um certificado para `domain`.
+   * `solver` = { type: 'tls-alpn-01' | 'http-01', present(token, keyAuthorization), cleanup() }:
+   * o servidor passa a responder ao desafio entre present() e cleanup().
    * @returns {Promise<string>} cadeia de certificados em PEM
    */
-  async issue(domain, certKeyPem, challenges) {
+  async issue(domain, certKeyPem, solver) {
     await this.account();
     const dir = await this.directory();
     const { body: order, location: orderUrl } = await this.post(dir.newOrder, { identifiers: [{ type: 'dns', value: domain }] });
-    const tokens = [];
     try {
       for (const authUrl of order.authorizations) {
         const { body: auth } = await this.post(authUrl);
         if (auth.status === 'valid') continue;
-        const ch = auth.challenges.find((c) => c.type === 'http-01');
-        if (!ch) throw new Error('O emissor não ofereceu o desafio http-01.');
-        challenges.set(ch.token, `${ch.token}.${this.thumbprint}`);
-        tokens.push(ch.token);
-        this.log(`Certificado: o emissor vai conferir http://${domain}/.well-known/acme-challenge/…`);
+        const ch = auth.challenges.find((c) => c.type === solver.type);
+        if (!ch) throw new Error(`O emissor não ofereceu o desafio ${solver.type}.`);
+        solver.present(ch.token, `${ch.token}.${this.thumbprint}`);
+        this.log(solver.type === 'http-01'
+          ? `conferência pela porta 80: o emissor vai acessar http://${domain}/.well-known/acme-challenge/…`
+          : `conferência pela porta 443 (tls-alpn-01) para ${domain}…`);
         await this.post(ch.url, {});
         await this.poll(authUrl, (a) => a.status === 'valid', 'Conferência do domínio');
       }
@@ -155,7 +186,7 @@ export class AcmeClient {
       if (typeof pem !== 'string' || !pem.includes('BEGIN CERTIFICATE')) throw new Error('O emissor devolveu um certificado inválido.');
       return pem;
     } finally {
-      for (const t of tokens) challenges.delete(t);
+      solver.cleanup();
     }
   }
 }
@@ -171,8 +202,9 @@ function describeFailure(obj) {
   const e = errs[0] || obj.error;
   if (!e) return 'sem detalhes';
   const d = String(e.detail || '');
-  if (/connection|timeout|refused|unreachable/i.test(d)) {
-    return `o Let's Encrypt não conseguiu acessar este PC pela porta 80. Confira o redirecionamento de portas no roteador e o registro DNS (${d})`;
+  if (/connection|timeout|refused|unreachable|reset/i.test(d)) {
+    const port = (obj.challenges || []).some((c) => c.type === 'http-01' && c.error) ? 80 : 443;
+    return `o Let's Encrypt não conseguiu acessar este PC pela porta ${port}. Confira o redirecionamento de portas no roteador e o registro DNS (${d})`;
   }
   return d || e.type;
 }

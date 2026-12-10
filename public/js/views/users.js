@@ -194,7 +194,7 @@ export async function renderUsers() {
           : h('button', { class: 'btn sm', onclick: () => save(true) }, icon('check'), 'Ativar')),
       h('p', { class: 'faint small' },
         `Para funcionar: (1) um registro DNS tipo A com esse endereço apontando para o IP de internet do escritório; `,
-        `(2) no roteador, encaminhar as portas ${st.acmePort} e ${st.httpsPort} para este PC (com o IP local dele reservado no roteador). `,
+        `(2) no roteador, encaminhar a porta ${st.httpsPort} para este PC (com o IP local dele reservado no roteador); a porta ${st.acmePort} é opcional e só redireciona quem digitar o endereço sem https. `,
         `O certificado é gratuito e renovado automaticamente. Pela rede do escritório, o endereço de sempre continua funcionando.`)));
   }
 
