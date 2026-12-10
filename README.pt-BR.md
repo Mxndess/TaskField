@@ -38,7 +38,7 @@ Para criar um atalho com o ícone da TaskField, aponte o atalho para `wscript.ex
 ## Tarefas e quadros
 
 - Login individual com senha criptografada (scrypt), sessão em cookie HttpOnly e limite de tentativas
-- Perfis de acesso **Suporte**, **Agendamento**, **Marketing** e **Administrador** (vários por pessoa); administradores criam, editam e desativam usuários e redefinem senhas
+- Perfis de acesso **Suporte**, **Agendamento**, **Marketing**, **Administrador** (vários por pessoa) e **Técnico** (só a própria agenda); administradores criam, editam e desativam usuários e redefinem senhas
 - **Painel do dia** na tela inicial: visitas de hoje, visitas sem baixa, minhas tarefas, atrasadas na equipe, valor a pagar a técnicos e alertas de amanhã
 - **Quadros** com cor, descrição, arquivamento e exclusão
 - **Colunas** que podem ser criadas, renomeadas, reordenadas (arrastar) e excluídas
@@ -117,7 +117,15 @@ Para quem não é do Agendamento nem administrador, os valores aparecem como `**
 
 As regras valem para o site, para a API REST e para a IA (MCP): a IA age com o perfil do dono do token.
 
+**Perfil Técnico**: um login ligado a um técnico da agenda (não combina com outros perfis). Ele vê só o **Início** (visitas de hoje e de amanhã, folgas) e a **Minha agenda** (calendário do mês), sem nenhum valor em dinheiro. Pode confirmar e concluir as próprias visitas (com observação, que entra no fim das observações da visita; concluir só no dia ou depois) e marcar folgas a partir de hoje. A folga vale na hora e bloqueia a agenda: o Agendamento não consegue marcar visita para ele nesse período (só um administrador força). Se já houver visita marcada, ela aparece em "Remarcar: técnico indisponível" no Painel do dia do Agendamento. Ele só apaga as folgas que ele mesmo marcou.
+
 **Lixeira**: tarefas, quadros, modelos e versões excluídos ficam restauráveis por 30 dias, com comentários, anexos, arquivos e vínculos. Depois disso, o servidor apaga tudo de vez automaticamente (ao iniciar e a cada 6 horas), inclusive os arquivos em disco.
+
+## Atualização em tempo real
+
+Quem está com o Planner aberto vê na hora o que outra pessoa altera (quadros, tarefas, agenda, técnicos, firmware, scripts, materiais e lixeira), inclusive o que a IA faz pelo MCP. O servidor manda pelo canal `GET /api/events` (Server-Sent Events) só o assunto da alteração, nunca os dados: cada tela busca de novo pela API, com as permissões de quem está vendo. O técnico só recebe avisos da própria agenda.
+
+A tela não atrapalha quem está mexendo: com uma janela aberta, um menu, um arraste ou um campo em edição, a atualização espera e é aplicada logo depois, mantendo filtros e posição. Se o servidor reiniciar, o navegador reconecta sozinho. Se o perfil de alguém mudar, a tela dessa pessoa se ajusta na hora.
 
 ## Calendário e relatórios
 
