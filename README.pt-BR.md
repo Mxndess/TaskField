@@ -134,16 +134,16 @@ O próprio Planner pede e renova um certificado gratuito do **Let's Encrypt**. N
 Antes de ativar:
 
 1. **DNS:** crie um registro **A** com esse endereço apontando para o IP de internet do escritório.
-2. **Roteador:** reserve o IP local do PC do servidor e encaminhe as portas **80** e **443** para ele.
+2. **Roteador:** reserve o IP local do PC do servidor e encaminhe a porta **443** para ele. A porta **80** é opcional: serve para redirecionar quem digitar o endereço sem `https://` e como segundo jeito de conferir o certificado.
 
 Como funciona:
 
-- **Porta 443:** o Planner pela internet, com o certificado.
-- **Porta 80:** responde à conferência do Let's Encrypt e redireciona todo o resto para o HTTPS.
+- **Porta 443:** o Planner pela internet, com o certificado. A conferência do Let's Encrypt também é feita por ela (método `tls-alpn-01`), então funciona mesmo quando a operadora bloqueia a porta 80.
+- **Porta 80:** se estiver aberta, redireciona para o HTTPS e serve de segunda tentativa de conferência (`http-01`).
 - **Porta de sempre (3000):** continua em `http://` para a rede do escritório.
 - O certificado vale 90 dias e é renovado sozinho quando faltam 30. A troca acontece sem reiniciar e sem derrubar ninguém. Se a renovação falhar, o Planner tenta de novo a cada 3 horas e mostra o motivo na tela.
 - O certificado e a chave ficam em `dataDir/tls/`. A conta do Let's Encrypt fica no banco.
-- As portas podem ser trocadas com `httpsPort` e `acmePort` no `planner.config.json`, ou com as variáveis `HTTPS_PORT` e `ACME_HTTP_PORT`. O Let's Encrypt sempre confere pela porta 80 externa; se mudar `acmePort`, encaminhe no roteador a porta 80 externa para ela.
+- As portas podem ser trocadas com `httpsPort` e `acmePort` no `planner.config.json`, ou com as variáveis `HTTPS_PORT` e `ACME_HTTP_PORT`. O Let's Encrypt sempre confere pelas portas externas 443 e 80; se mudar as portas internas, encaminhe no roteador as externas para elas.
 
 ## Segurança para acesso pela internet
 
