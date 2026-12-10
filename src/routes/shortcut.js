@@ -1,6 +1,6 @@
 // Instalador de atalho para Windows: um .cmd que baixa o ícone deste servidor para o PC da pessoa
 // e cria "TaskField.url" na área de trabalho apontando para cá. Funciona em qualquer computador da rede.
-import { fail } from '../http.js';
+import { fail, isHttps } from '../http.js';
 import { accessUrls } from '../network.js';
 
 /** Endereço que a pessoa usou para chegar aqui (ex.: 192.168.0.10:3000). Só caracteres seguros entram no script. */
@@ -49,10 +49,10 @@ function buildCmd(url) {
 
 export default function register(r) {
   // Endereços atuais deste servidor (IP da rede, Tailscale), para a tela "Compartilhar acesso".
-  r.get('/api/server/addresses', ({ req }) => ({ current: `http://${req.headers.host || ''}`, urls: accessUrls(req.socket.localPort) }));
+  r.get('/api/server/addresses', ({ req }) => ({ current: `${isHttps(req) ? 'https' : 'http'}://${req.headers.host || ''}`, urls: accessUrls(req.socket.localPort) }));
 
   r.get('/api/shortcut/windows', ({ req, res }) => {
-    const url = `http://${safeHost(req)}/`;
+    const url = `${isHttps(req) ? 'https' : 'http'}://${safeHost(req)}/`;
     const body = buildCmd(url);
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',

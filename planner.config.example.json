@@ -2,5 +2,6 @@
   "dataDir": "C:\\TaskField\\data",
   "backupDir": "C:\\Backups\\TaskField",
   "backupKeep": 30,
-  "backupEveryHours": 24
+  "backupEveryHours": 24,
+  "trustProxy": false
 }

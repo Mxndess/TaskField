@@ -4,8 +4,8 @@ import { createServer } from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
 import { join, normalize, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Router, HttpError, sendJson } from './src/http.js';
-import { currentUser, accessError } from './src/auth.js';
+import { Router, HttpError, sendJson, isHttps } from './src/http.js';
+import { currentUser, accessError, purgeSessions } from './src/auth.js';
 import { subscribe, publish } from './src/live.js';
 import authRoutes from './src/routes/auth.js';
 import userRoutes from './src/routes/users.js';
@@ -45,7 +45,10 @@ router.get('/api/events', ({ req, res, user, query }) => { subscribe(req, res, u
 registerMcp(router);
 
 // Lixeira: apaga de vez o que passou de 30 dias (ao iniciar e a cada 6 horas).
-const runPurge = () => { try { const n = purgeExpired(); if (n) console.log(`Lixeira: ${n} item(ns) expirado(s) apagado(s).`); } catch (e) { console.error('Lixeira:', e); } };
+const runPurge = () => {
+  try { const n = purgeExpired(); if (n) console.log(`Lixeira: ${n} item(ns) expirado(s) apagado(s).`); } catch (e) { console.error('Lixeira:', e); }
+  try { purgeSessions(); } catch (e) { console.error('Sessões:', e); }
+};
 runPurge();
 setInterval(runPurge, 6 * 3600 * 1000).unref();
 scheduleBackups();
@@ -63,9 +66,15 @@ const SECURITY_HEADERS = {
     "default-src 'self'; img-src 'self' data: blob:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",
 };
 
+// Pelo HTTPS, o navegador passa a recusar abrir o endereço sem criptografia por 1 ano.
+const hsts = (req) => (isHttps(req) ? { 'Strict-Transport-Security': 'max-age=31536000' } : {});
+
 function serveStatic(req, res, pathname) {
   let rel = pathname === '/' ? '/index.html' : pathname;
-  const file = normalize(join(PUBLIC_DIR, decodeURIComponent(rel)));
+  let decoded;
+  try { decoded = decodeURIComponent(rel); } catch { decoded = null; }
+  if (!decoded || decoded.includes('\0')) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Endereço inválido'); return; }
+  const file = normalize(join(PUBLIC_DIR, decoded));
   if (!file.startsWith(PUBLIC_DIR + sep)) { res.writeHead(403).end(); return; }
   let st;
   try { st = statSync(file); } catch { st = null; }
@@ -75,6 +84,7 @@ function serveStatic(req, res, pathname) {
   }
   res.writeHead(200, {
     ...SECURITY_HEADERS,
+    ...hsts(req),
     'Content-Type': MIME[extname(file)] || 'application/octet-stream',
     'Content-Length': st.size,
     'Cache-Control': 'no-cache',
@@ -89,8 +99,17 @@ function sameOrigin(req) {
   try { return new URL(origin).host === req.headers.host; } catch { return false; }
 }
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+const server = createServer((req, res) => {
+  // Nenhuma requisição, por mais estranha, pode derrubar o servidor: qualquer erro vira resposta 400/500.
+  handle(req, res).catch((err) => {
+    console.error('Erro inesperado:', err);
+    if (!res.headersSent) { try { res.writeHead(500).end(); } catch { /* conexão já fechada */ } } else res.end();
+  });
+});
+
+async function handle(req, res) {
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400).end(); return; }
   const { pathname } = url;
 
   if (!pathname.startsWith('/api/')) {
@@ -119,7 +138,10 @@ const server = createServer(async (req, res) => {
       sendJson(res, 500, { error: 'Erro interno no servidor.' });
     }
   }
-});
+}
+
+// Rede de segurança: um erro esquecido em código assíncrono fica no log em vez de desligar o servidor.
+process.on('unhandledRejection', (err) => console.error('Erro assíncrono não tratado:', err));
 
 server.listen(PORT, HOST, () => {
   console.log(`TaskField rodando em http://localhost:${PORT}`);

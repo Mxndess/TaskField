@@ -3,7 +3,9 @@
 //     "dataDir": "C:\\TaskField\\data",         // banco + anexos (fora de pastas sincronizadas!)
 //     "backupDir": "C:\\Users\\...\\OneDrive\\Backups",  // onde salvar os backups automáticos (null = desligado)
 //     "backupKeep": 30,                                // quantas cópias do banco manter
-//     "backupEveryHours": 24                           // intervalo entre backups automáticos
+//     "backupEveryHours": 24,                          // intervalo entre backups automáticos
+//     "trustProxy": false                              // true só se um proxy/túnel NESTE PC (Cloudflare Tunnel, Caddy...)
+//                                                      // repassa os acessos da internet: aí o IP real e o HTTPS vêm dos cabeçalhos
 //   }
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -29,4 +31,5 @@ export const config = {
   backupDir: process.env.BACKUP_DIR || file.backupDir || null,
   backupKeep: num(process.env.BACKUP_KEEP ?? file.backupKeep, 30),
   backupEveryHours: num(process.env.BACKUP_EVERY_HOURS ?? file.backupEveryHours, 24),
+  trustProxy: ['1', 'true'].includes(String(process.env.TRUST_PROXY ?? file.trustProxy ?? '').toLowerCase()),
 };

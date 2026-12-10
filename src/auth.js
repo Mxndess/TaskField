@@ -1,7 +1,7 @@
 // Autenticação: senhas com scrypt (crypto nativo) e sessões em cookie HttpOnly.
 import { scryptSync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { db } from './db.js';
-import { fail } from './http.js';
+import { fail, isHttps } from './http.js';
 
 const SESSION_DAYS = 14;
 export const COOKIE = 'ep_session';
@@ -22,6 +22,7 @@ export function verifyPassword(password, stored) {
 
 export function validatePassword(pw) {
   if (typeof pw !== 'string' || pw.length < 8) fail(400, 'A senha deve ter pelo menos 8 caracteres.');
+  if (pw.length > 200) fail(400, 'A senha pode ter no máximo 200 caracteres.');
   return pw;
 }
 
@@ -32,12 +33,18 @@ export function createSession(userId) {
   return token;
 }
 
+// Secure: pelo HTTPS o navegador nunca manda o cookie por uma conexão sem criptografia.
+// Pela rede local (http://IP:3000) continua sem Secure, senão o login pararia de funcionar ali.
+const secureFlag = (req) => (isHttps(req) ? '; Secure' : '');
+
 export function sessionCookie(token, req) {
-  const secure = req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted ? '; Secure' : '';
-  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure}`;
+  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secureFlag(req)}`;
 }
 
-export const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
+export const clearCookie = (req) => `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${req ? secureFlag(req) : ''}`;
+
+/** Apaga as sessões expiradas (chamado junto com a limpeza da lixeira). */
+export const purgeSessions = () => db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString()).changes;
 
 function parseCookies(header = '') {
   return Object.fromEntries(header.split(';').map((p) => p.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, v.join('=')]));

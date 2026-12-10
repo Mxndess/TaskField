@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { config } from './config.js';
 
 export class HttpError extends Error {
   constructor(status, message, extra = null) {
@@ -12,6 +13,25 @@ export class HttpError extends Error {
 }
 
 export const fail = (status, message) => { throw new HttpError(status, message); };
+
+// ---------- Proxy / túnel ----------
+// Os cabeçalhos X-Forwarded-* e CF-Connecting-IP podem ser forjados por qualquer um. Só valem quando
+// trustProxy está ligado E a conexão vem do próprio PC (onde roda o túnel ou o proxy).
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const viaTrustedProxy = (req) => config.trustProxy && LOOPBACK.has(req.socket?.remoteAddress);
+
+/** IP de quem fez a requisição (o real, quando atrás de um proxy confiável). */
+export function clientIp(req) {
+  if (viaTrustedProxy(req)) {
+    const ip = req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (ip) return ip;
+  }
+  return req.socket?.remoteAddress || 'desconhecido';
+}
+
+/** A pessoa está acessando por HTTPS? */
+export const isHttps = (req) => Boolean(req.socket?.encrypted)
+  || (viaTrustedProxy(req) && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https');
 
 export class Router {
   routes = [];
@@ -28,7 +48,10 @@ export class Router {
     for (const r of this.routes) {
       if (r.method !== method) continue;
       const m = r.re.exec(path);
-      if (m) return { handler: r.handler, opts: r.opts, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
+      if (!m) continue;
+      let params;
+      try { params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])); } catch { fail(400, 'Endereço inválido.'); }
+      return { handler: r.handler, opts: r.opts, params };
     }
     return null;
   }
@@ -95,7 +118,7 @@ export async function readJson(req) {
 
 export function sendJson(res, status, data, headers = {}) {
   const body = JSON.stringify(data);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers });
   res.end(body);
 }
 
