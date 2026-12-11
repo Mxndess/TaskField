@@ -13,7 +13,7 @@ function techFor(v, userId = 0) {
   if (other) fail(409, `O técnico ${t.name} já está ligado ao usuário ${other.name}.`);
   return id;
 }
-const PROFILE_MSG = 'Marque pelo menos um perfil: Suporte, Agendamento, Marketing, Administrador ou Técnico.';
+const PROFILE_MSG = 'Marque pelo menos um perfil: Suporte, Agendamento, Marketing, Acesso total, Administrador ou Técnico.';
 const TECH_ALONE = 'O perfil Técnico não pode ser combinado com outros perfis.';
 
 export default function register(r) {
@@ -27,15 +27,15 @@ export default function register(r) {
     const b = await readJson(req);
     const name = str(b.name, 'nome', 120);
     const email = str(b.email, 'e-mail', 200).toLowerCase();
-    const password = validatePassword(b.password);
+    const password = validatePassword(b.password, { name, email });
     const role = ROLES.includes(b.role) ? b.role : 'member';
     const sectors = normalizeSectors(b.sectors);
     const techId = techFor(b.technician_id);
-    if (techId && (role === 'admin' || sectors)) fail(400, TECH_ALONE);
-    if (role !== 'admin' && !sectors && !techId) fail(400, PROFILE_MSG);
+    if (techId && (role !== 'member' || sectors)) fail(400, TECH_ALONE);
+    if (role === 'member' && !sectors && !techId) fail(400, PROFILE_MSG);
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) fail(409, 'Já existe um usuário com esse e-mail.');
     const { lastInsertRowid } = db.prepare('INSERT INTO users (name, email, password_hash, role, sectors, technician_id) VALUES (?,?,?,?,?,?)')
-      .run(name, email, hashPassword(password), role, role === 'admin' ? '' : sectors, techId);
+      .run(name, email, hashPassword(password), role, role === 'member' ? sectors : '', techId);
     return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(lastInsertRowid)) };
   });
 
@@ -61,20 +61,21 @@ export default function register(r) {
     const nextRole = b.role !== undefined ? (ROLES.includes(b.role) ? b.role : 'member') : target.role;
     const nextSectors = b.sectors !== undefined ? normalizeSectors(b.sectors) : target.sectors;
     const nextTech = b.technician_id !== undefined ? techFor(b.technician_id, id) : target.technician_id;
-    if (nextTech && (nextRole === 'admin' || nextSectors)) fail(400, TECH_ALONE);
-    if (nextRole !== 'admin' && !nextSectors && !nextTech) fail(400, PROFILE_MSG);
+    if (nextTech && (nextRole !== 'member' || nextSectors)) fail(400, TECH_ALONE);
+    if (nextRole === 'member' && !nextSectors && !nextTech) fail(400, PROFILE_MSG);
     if (b.technician_id !== undefined && nextTech !== target.technician_id) {
       db.prepare('UPDATE users SET technician_id = ? WHERE id = ?').run(nextTech, id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id); // troca de perfil Técnico: novo login
     }
     if (b.role !== undefined) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(nextRole, id);
-    if (b.sectors !== undefined || b.role !== undefined) db.prepare('UPDATE users SET sectors = ? WHERE id = ?').run(nextRole === 'admin' ? '' : nextSectors, id);
+    if (b.sectors !== undefined || b.role !== undefined) db.prepare('UPDATE users SET sectors = ? WHERE id = ?').run(nextRole === 'member' ? nextSectors : '', id);
     if (b.active !== undefined) {
       db.prepare('UPDATE users SET active = ? WHERE id = ?').run(b.active ? 1 : 0, id);
       if (!b.active) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     }
     if (b.password) {
-      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(validatePassword(b.password)), id);
+      const fresh = db.prepare('SELECT name, email FROM users WHERE id = ?').get(id);
+      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hashPassword(validatePassword(b.password, fresh)), id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     }
     if (b.role !== undefined || b.sectors !== undefined || b.technician_id !== undefined || b.active === false) dropUser(id); // reavalia as permissões do canal em tempo real

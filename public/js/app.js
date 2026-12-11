@@ -1,7 +1,7 @@
 // Ponto de entrada: autenticação, layout e roteamento por hash.
 import { api, TAB_ID } from './api.js';
 import { h, clear, fill, icon, avatar, toastError, profileLabel } from './dom.js';
-import { renderLogin } from './views/login.js';
+import { renderLogin, renderStrongPassword } from './views/login.js';
 import { renderHome, newBoardModal } from './views/home.js';
 import { renderTasks } from './views/tasks.js';
 import { renderBoard } from './views/board.js';
@@ -49,22 +49,24 @@ export async function refreshBoards() {
 export const navigate = (hash) => { location.hash = hash; };
 
 export const isAdmin = () => state.user?.role === 'admin';
+/** Administrador ou perfil "Acesso total": altera e exclui qualquer conteúdo (sem usuários e configurações). */
+export const hasFullContent = () => isAdmin() || state.user?.role === 'content';
 /** Perfil Técnico: só a própria agenda. */
-export const isTechnician = () => !!state.user?.technician_id && !isAdmin();
+export const isTechnician = () => !!state.user?.technician_id && state.user?.role === 'member';
 export const AREAS = ['suporte', 'agendamento', 'marketing'];
 /** Setores do usuário logado (administrador tem todos). */
-export const mySectors = () => (isAdmin() ? [...AREAS] : (state.user?.sectors || []));
+export const mySectors = () => (hasFullContent() ? [...AREAS] : (state.user?.sectors || []));
 /**
  * Pode alterar nesta área? 'quadros' (qualquer setor), 'suporte' (equipamentos, firmwares, scripts),
  * 'agendamento' (técnicos, clientes, agenda) ou 'marketing' (marca e materiais). Administrador pode tudo.
  */
-export const canEdit = (area = 'quadros') => isAdmin() || (area === 'quadros' ? mySectors().length > 0 : mySectors().includes(area));
+export const canEdit = (area = 'quadros') => hasFullContent() || (area === 'quadros' ? mySectors().length > 0 : mySectors().includes(area));
 /** Valores em dinheiro: só Agendamento e administradores. */
 export const canSeeMoney = () => canEdit('agendamento');
 /** Marca e materiais: administradores e o setor de Marketing. */
 export const canEditBrand = () => canEdit('marketing');
 /** Pode excluir algo criado por ownerId? (admin, ou o próprio autor se for do setor responsável). */
-export const canDeleteOwned = (ownerId, area = 'quadros') => isAdmin() || (canEdit(area) && ownerId === state.user?.id);
+export const canDeleteOwned = (ownerId, area = 'quadros') => hasFullContent() || (canEdit(area) && ownerId === state.user?.id);
 
 async function boot() {
   try {
@@ -77,6 +79,11 @@ async function boot() {
     shell = null;
     const { needsSetup } = await api.get('/api/auth/status');
     fill(root, renderLogin({ needsSetup, onLogin: boot }));
+    return;
+  }
+  if (state.user.must_change_password) {
+    shell = null;
+    fill(root, renderStrongPassword({ user: state.user, onDone: boot, onLogout: logout }));
     return;
   }
   if (!isTechnician()) await Promise.all([loadUsers(), refreshBoards()]);

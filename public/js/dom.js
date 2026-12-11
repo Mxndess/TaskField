@@ -1,5 +1,9 @@
 // Utilitários de DOM e interface. Todo texto do usuário entra via textContent (sem innerHTML).
 
+/** Regras de senha (as mesmas que o servidor confere). */
+export const PASSWORD_MIN = 8;
+export const PASSWORD_HINT = 'Mínimo de 8 caracteres, misturando letras com números ou símbolos. Não use seu nome, seu e-mail, o nome da empresa nem senhas comuns. Dica: uma frase curta, como "cafe-quente-na-obra-27".';
+
 /** Cria um elemento: h('div', { class: 'x', onclick: fn }, 'texto', filho) */
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
@@ -273,7 +277,7 @@ export const ROLE_LABELS = { admin: 'Administrador', member: 'Membro' };
 export const SECTOR_LABELS = { suporte: 'Suporte', agendamento: 'Agendamento', marketing: 'Marketing' };
 export const SECTOR_BADGE = { suporte: 'cyan', agendamento: 'green', marketing: 'purple' };
 /** Perfis de acesso por extenso: "Administrador" ou os setores ("Suporte · Marketing"). */
-export const profileLabel = (u) => (u?.role === 'admin' ? 'Administrador' : u?.technician_id ? 'Técnico'
+export const profileLabel = (u) => (u?.role === 'admin' ? 'Administrador' : u?.role === 'content' ? 'Acesso total' : u?.technician_id ? 'Técnico'
   : (u?.sectors || []).map((s) => SECTOR_LABELS[s] || s).join(' · ') || 'Sem perfil');
 
 export const PRIORITIES = [

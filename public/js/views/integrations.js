@@ -163,7 +163,7 @@ export async function renderIntegrations() {
         } catch (ex) { err.textContent = ex.message; }
       } },
       h('label', { class: 'field' }, h('span', null, 'Nome (para lembrar onde está sendo usado)'), input),
-      h('p', { class: 'faint small' }, `O token terá as mesmas permissões que você (${profileLabel(state.user)}): a IA só altera o que o seu perfil pode alterar${state.user.role !== 'admin' && !(state.user.sectors || []).includes('agendamento') ? ' e não vê valores em dinheiro' : ''}.`),
+      h('p', { class: 'faint small' }, `O token terá as mesmas permissões que você (${profileLabel(state.user)}): a IA só altera o que o seu perfil pode alterar${!['admin', 'content'].includes(state.user.role) && !(state.user.sectors || []).includes('agendamento') ? ' e não vê valores em dinheiro' : ''}.`),
       err,
       h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn', type: 'submit' }, 'Gerar'))),
     });

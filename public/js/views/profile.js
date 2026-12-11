@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, icon, avatar, toast, profileLabel } from '../dom.js';
+import { h, icon, avatar, toast, profileLabel, PASSWORD_MIN, PASSWORD_HINT } from '../dom.js';
 import { state } from '../app.js';
 
 export async function renderProfile() {
@@ -19,8 +19,9 @@ export async function renderProfile() {
     },
   },
   h('label', { class: 'field' }, h('span', null, 'Senha atual'), h('input', { class: 'input', type: 'password', name: 'current', required: true, autocomplete: 'current-password' })),
-  h('label', { class: 'field' }, h('span', null, 'Nova senha'), h('input', { class: 'input', type: 'password', name: 'password', required: true, minlength: 8, autocomplete: 'new-password' })),
-  h('label', { class: 'field' }, h('span', null, 'Confirmar nova senha'), h('input', { class: 'input', type: 'password', name: 'confirm', required: true, minlength: 8, autocomplete: 'new-password' })),
+  h('label', { class: 'field' }, h('span', null, 'Nova senha'), h('input', { class: 'input', type: 'password', name: 'password', required: true, minlength: PASSWORD_MIN, autocomplete: 'new-password' })),
+  h('label', { class: 'field' }, h('span', null, 'Confirmar nova senha'), h('input', { class: 'input', type: 'password', name: 'confirm', required: true, minlength: PASSWORD_MIN, autocomplete: 'new-password' })),
+  h('p', { class: 'small muted' }, PASSWORD_HINT),
   err,
   h('div', null, h('button', { class: 'btn', type: 'submit' }, 'Alterar senha')));
 

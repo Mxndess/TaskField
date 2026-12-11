@@ -2,6 +2,9 @@
 // e cria "TaskField.url" na área de trabalho apontando para cá. Funciona em qualquer computador da rede.
 import { fail, isHttps } from '../http.js';
 import { accessUrls } from '../network.js';
+import { internetUrl } from '../https.js';
+
+const LAN_PORT = Number(process.env.PORT) || 3000;
 
 /** Endereço que a pessoa usou para chegar aqui (ex.: 192.168.0.10:3000). Só caracteres seguros entram no script. */
 function safeHost(req) {
@@ -49,7 +52,14 @@ function buildCmd(url) {
 
 export default function register(r) {
   // Endereços atuais deste servidor (IP da rede, Tailscale), para a tela "Compartilhar acesso".
-  r.get('/api/server/addresses', ({ req }) => ({ current: `${isHttps(req) ? 'https' : 'http'}://${req.headers.host || ''}`, urls: accessUrls(req.socket.localPort) }));
+  r.get('/api/server/addresses', ({ req }) => {
+    const internet = internetUrl();
+    return {
+      current: `${isHttps(req) ? 'https' : 'http'}://${req.headers.host || ''}`,
+      // A rede local é sempre a porta normal do servidor (a do HTTPS é só para a internet).
+      urls: [...accessUrls(LAN_PORT), ...(internet ? [{ kind: 'internet', label: 'Internet', url: internet }] : [])],
+    };
+  });
 
   r.get('/api/shortcut/windows', ({ req, res }) => {
     const url = `${isHttps(req) ? 'https' : 'http'}://${safeHost(req)}/`;

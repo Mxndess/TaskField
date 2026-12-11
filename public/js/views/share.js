@@ -4,7 +4,7 @@ import { h, icon, openModal, toastError, copyWithFeedback } from '../dom.js';
 
 const HINTS = {
   lan: 'Para quem está na mesma rede (Wi-Fi ou cabo) do escritório.',
-  tailscale: 'Para quem está fora do escritório e tem o Tailscale instalado e conectado.',
+  internet: 'Para quem está fora do escritório (celular, casa, técnicos na rua). Dentro do escritório, use o da rede local.',
 };
 
 function addressRow(u) {
@@ -21,13 +21,13 @@ export async function openShareDialog() {
   let data;
   try { data = await api.get('/api/server/addresses'); } catch (e) { toastError(e); return; }
   const lan = data.urls.filter((u) => u.kind === 'lan');
-  const ts = data.urls.filter((u) => u.kind === 'tailscale');
+  const internet = data.urls.filter((u) => u.kind === 'internet');
   const m = openModal({
     title: 'Compartilhar acesso',
     autofocus: false,
     body: h('div', { class: 'stack' },
-      h('p', { class: 'muted small' }, 'Envie um destes endereços para as pessoas abrirem o planner no navegador. O IP da rede pode mudar de um dia para o outro: se o link parar de funcionar, volte aqui e copie de novo.'),
-      data.urls.length ? [...lan, ...ts].map(addressRow)
+      h('p', { class: 'muted small' }, 'Envie um destes endereços para as pessoas abrirem o planner no navegador.'),
+      data.urls.length ? [...lan, ...internet].map(addressRow)
         : h('div', { class: 'empty' }, 'O servidor não está conectado a nenhuma rede no momento.'),
       h('p', { class: 'faint small' }, `Você está acessando por: ${location.origin}`),
       h('div', { class: 'share-tip small muted' },

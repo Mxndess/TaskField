@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, icon, avatar, formModal, openMenu, confirmDialog, toast, toastError, fill, fmtRelative, fmtDate, SECTOR_LABELS, SECTOR_BADGE } from '../dom.js';
+import { h, icon, avatar, formModal, openMenu, confirmDialog, toast, toastError, fill, fmtRelative, fmtDate, SECTOR_LABELS, SECTOR_BADGE, PASSWORD_MIN, PASSWORD_HINT } from '../dom.js';
 import { state, loadUsers } from '../app.js';
 import { resetGeoConfig } from '../map.js';
 
@@ -269,6 +269,7 @@ export async function renderUsers() {
       h('td', { class: 'hide-sm muted' }, u.email),
       h('td', null, h('div', { class: 'chips' }, u.role === 'admin'
         ? h('span', { class: 'badge orange', title: 'Poder total' }, 'Administrador')
+        : u.role === 'content' ? h('span', { class: 'badge cyan', title: 'Altera e exclui todo o conteúdo; não mexe em usuários nem configurações' }, 'Acesso total')
         : u.technician_id ? h('span', { class: 'badge', title: 'Vê só a própria agenda' }, `Técnico · ${techName(u.technician_id)}`)
         : (u.sectors || []).length ? u.sectors.map((s) => h('span', { class: `badge ${SECTOR_BADGE[s] || ''}` }, SECTOR_LABELS[s] || s))
           : h('span', { class: 'badge red', title: 'Edite o usuário e marque pelo menos um perfil' }, 'Sem perfil'))),
@@ -291,11 +292,12 @@ export async function renderUsers() {
       fields: [
         { name: 'name', label: 'Nome', value: u?.name, required: true },
         { name: 'email', label: 'E-mail', type: 'email', value: u?.email, required: true },
-        !u && { name: 'password', label: 'Senha inicial', type: 'password', required: true, minlength: 8, autocomplete: 'new-password', hint: 'Mínimo de 8 caracteres. A pessoa pode alterá-la em "Meu perfil".' },
+        !u && { name: 'password', label: 'Senha inicial', type: 'password', required: true, minlength: PASSWORD_MIN, autocomplete: 'new-password', hint: `${PASSWORD_HINT} A pessoa pode alterá-la em "Meu perfil".` },
         { type: 'heading', label: 'Perfis de acesso', hint: 'Marque um ou mais. Todos veem os dados e alteram os quadros; cada perfil só altera o que é do seu setor.' },
         { name: 'suporte', label: 'Suporte', type: 'checkbox', value: !!u?.sectors?.includes('suporte'), hint: 'Equipamentos, firmwares, atualizações em campo e scripts.' },
         { name: 'agendamento', label: 'Agendamento', type: 'checkbox', value: !!u?.sectors?.includes('agendamento'), hint: 'Técnicos, clientes e agenda. Único perfil (além do administrador) que vê e exporta valores em dinheiro.' },
         { name: 'marketing', label: 'Marketing', type: 'checkbox', value: !!u?.sectors?.includes('marketing'), hint: 'Marca, logos e materiais.' },
+        { name: 'content', label: 'Acesso total', type: 'checkbox', value: u?.role === 'content', hint: 'Adiciona, edita e exclui qualquer conteúdo de todos os setores e vê valores em dinheiro. Não vê nem altera usuários, configurações (Google Maps, HTTPS, backup, atualização) e não apaga de vez da lixeira. Bom para um robô de IA.' },
         { name: 'admin', label: 'Administrador', type: 'checkbox', value: u?.role === 'admin', hint: 'Poder total, inclusive usuários, configurações e lixeira.' },
         { name: 'tecnico', label: 'Técnico', type: 'checkbox', value: !!u?.technician_id, hint: 'Vê só a própria agenda (sem valores), confirma e conclui as visitas dele e marca as próprias folgas. Não combina com outros perfis.' },
         { name: 'technician_id', label: 'Qual técnico da agenda', type: 'select', value: u?.technician_id || '',
@@ -303,19 +305,19 @@ export async function renderUsers() {
       ].filter(Boolean),
       // Técnico é exclusivo: ao marcar, desmarca os outros perfis e mostra a escolha do técnico.
       extra: (inputs) => {
-        const others = ['suporte', 'agendamento', 'marketing', 'admin'].map((k) => inputs[k]);
+        const others = ['suporte', 'agendamento', 'marketing', 'content', 'admin'].map((k) => inputs[k]);
         const sync = () => { inputs.technician_id.parentElement.style.display = inputs.tecnico.checked ? '' : 'none'; };
         inputs.tecnico.addEventListener('change', () => { if (inputs.tecnico.checked) others.forEach((x) => { x.checked = false; }); sync(); });
         others.forEach((x) => x.addEventListener('change', () => { if (x.checked) { inputs.tecnico.checked = false; sync(); } }));
         sync();
         return null;
       },
-      onSubmit: async ({ suporte, agendamento, marketing, admin, tecnico, technician_id, ...v }) => {
+      onSubmit: async ({ suporte, agendamento, marketing, content, admin, tecnico, technician_id, ...v }) => {
         const sectors = Object.entries({ suporte, agendamento, marketing }).filter(([, on]) => on).map(([k]) => k);
-        if (tecnico && (admin || sectors.length)) throw new Error('O perfil Técnico não pode ser combinado com outros perfis.');
+        if (tecnico && (admin || content || sectors.length)) throw new Error('O perfil Técnico não pode ser combinado com outros perfis.');
         if (tecnico && !technician_id) throw new Error('Escolha qual técnico da agenda é este usuário.');
-        if (!admin && !sectors.length && !tecnico) throw new Error('Marque pelo menos um perfil.');
-        const body = { ...v, role: admin ? 'admin' : 'member', sectors, technician_id: tecnico ? Number(technician_id) : null };
+        if (!admin && !content && !sectors.length && !tecnico) throw new Error('Marque pelo menos um perfil.');
+        const body = { ...v, role: admin ? 'admin' : content ? 'content' : 'member', sectors, technician_id: tecnico ? Number(technician_id) : null };
         if (u) await api.patch(`/api/users/${u.id}`, body);
         else await api.post('/api/users', body);
         toast(u ? 'Usuário atualizado.' : 'Usuário criado.');
@@ -328,7 +330,7 @@ export async function renderUsers() {
     formModal({
       title: `Nova senha para ${u.name}`,
       submitText: 'Redefinir',
-      fields: [{ name: 'password', label: 'Nova senha', type: 'password', required: true, minlength: 8, autocomplete: 'new-password', hint: 'As sessões abertas dessa pessoa serão encerradas.' }],
+      fields: [{ name: 'password', label: 'Nova senha', type: 'password', required: true, minlength: PASSWORD_MIN, autocomplete: 'new-password', hint: `${PASSWORD_HINT} As sessões abertas dessa pessoa serão encerradas.` }],
       onSubmit: async (v) => {
         await api.patch(`/api/users/${u.id}`, { password: v.password });
         toast('Senha redefinida.');

@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import {
   h, fill, icon, fmtSize, fmtRelative, formModal, openModal, openMenu, confirmDialog, toast, toastError, debounce, copyWithFeedback,
 } from '../dom.js';
-import { state, isAdmin, canEdit, canDeleteOwned } from '../app.js';
+import { state, hasFullContent as isAdmin, canEdit, canDeleteOwned } from '../app.js';
 
 const MAX_MB = 50;
 const PREVIEW_MAX = 1024 * 1024; // só mostra o conteúdo na tela até 1 MB

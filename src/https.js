@@ -33,6 +33,8 @@ const state = { status: 'off', error: null, lastAttempt: null, nextAttempt: null
 const settings = () => ({ enabled: false, domain: '', publicPort: 443, ...getSetting('https', {}) });
 // Conferência pelo DNS (cPanel): { url, user, token }. O token nunca volta para o navegador.
 const dnsCfg = () => { const c = getSetting('cpanel_dns', null); return c?.url && c?.user && c?.token ? c : null; };
+/** Endereço da internet, só quando o HTTPS está no ar (para a tela "Compartilhar acesso"). */
+export const internetUrl = () => (state.status === 'active' ? publicUrl(settings()) : null);
 const publicUrl = (s) => `https://${s.domain}${Number(s.publicPort) && Number(s.publicPort) !== 443 ? `:${s.publicPort}` : ''}`;
 const directoryUrl = () => process.env.ACME_DIRECTORY || LETSENCRYPT;
 const files = (domain) => ({ key: join(TLS_DIR, `${domain}.key.pem`), cert: join(TLS_DIR, `${domain}.crt.pem`) });

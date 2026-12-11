@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import {
   h, clear, fill, icon, avatar, fmtRelative, fmtSize, openModal, confirmDialog, toast, toastError, PRIORITIES, parseTs,
 } from '../dom.js';
-import { state, canEdit, canDeleteOwned } from '../app.js';
+import { state, canEdit, canDeleteOwned, hasFullContent } from '../app.js';
 import { activityText } from './activity.js';
 import { STATUS, sortVersions } from './firmware.js';
 
@@ -279,7 +279,7 @@ export function openCardModal({ cardId, board, onChange, onDelete, onClose }) {
         avatar(state.usersById.get(cm.user_id) || { id: 0, name: cm.user_name || '?' }),
         h('div', { class: 'bubble' },
           h('div', { class: 'who row' }, h('span', null, cm.user_name || 'Usuário removido', h('small', null, fmtRelative(cm.created_at))),
-            (cm.user_id === state.user.id || state.user.role === 'admin') &&
+            (cm.user_id === state.user.id || hasFullContent()) &&
               h('button', { class: 'icon-btn', style: { marginLeft: 'auto', width: '24px', height: '24px' }, 'aria-label': 'Excluir comentário', onclick: async () => {
                 if (await confirmDialog('Excluir este comentário?', { okText: 'Excluir' })) call(api.del(`/api/comments/${cm.id}`));
               } }, icon('trash'))),

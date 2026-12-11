@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { db, tx, logActivity, UPLOAD_DIR } from '../db.js';
 import { fail, intId, readBody, readJson, str, dateOrNull } from '../http.js';
 import { getBoardOr404 } from './boards.js';
-import { requireAdminOrOwner } from '../auth.js';
+import { requireAdminOrOwner, hasFullContent } from '../auth.js';
 
 const MAX_UPLOAD = 50 * 1024 * 1024; // 50 MB
 const INLINE_MIME = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']);
@@ -231,7 +231,7 @@ export default function register(r) {
     const c = db.prepare('SELECT * FROM comments WHERE id = ?').get(id);
     if (!c) fail(404, 'Comentário não encontrado.');
     getCardOr404(c.card_id);
-    if (c.user_id !== user.id && user.role !== 'admin') fail(403, 'Você só pode excluir seus próprios comentários.');
+    if (c.user_id !== user.id && !hasFullContent(user)) fail(403, 'Você só pode excluir seus próprios comentários.');
     db.prepare('DELETE FROM comments WHERE id = ?').run(id);
     return cardDetail(c.card_id);
   });

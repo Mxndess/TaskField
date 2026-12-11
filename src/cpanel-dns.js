@@ -74,20 +74,45 @@ export async function findZone(cfg, domain) {
   throw new Error(`O cPanel não tem a zona de DNS de ${domain}${lastError ? ` (${lastError.message})` : ''}.`);
 }
 
+// Cada alteração precisa do número de série atual da zona. Duas ao mesmo tempo (ex.: "Testar" durante uma
+// renovação) fariam uma delas ser recusada ("serial mismatch"). Por isso: uma alteração por vez, e se alguém
+// mexer na zona no meio (ex.: pelo próprio cPanel), lê o número de novo e tenta outra vez.
+let queue = Promise.resolve();
+function exclusive(fn) {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
+  return run;
+}
+async function editZone(cfg, zone, build) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await exclusive(async () => {
+        const zoneNow = await readZone(cfg, zone);
+        const params = build(zoneNow);
+        if (!params) return false;
+        await call(cfg, 'mass_edit_zone', [['zone', zone], ['serial', zoneNow.serial], ...params]);
+        return true;
+      });
+    } catch (e) {
+      if (attempt >= 4 || !/serial/i.test(e.message)) throw e;
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+  }
+}
+
 export async function addTxt(cfg, zone, fqdn, value) {
-  const { serial } = await readZone(cfg, zone);
   const rel = fqdn === zone ? '@' : fqdn.slice(0, -(zone.length + 1));
-  await call(cfg, 'mass_edit_zone', [['zone', zone], ['serial', serial],
-    ['add', JSON.stringify({ dname: rel, ttl: 300, record_type: 'TXT', data: [value] })]]);
+  await editZone(cfg, zone, () => [['add', JSON.stringify({ dname: rel, ttl: 300, record_type: 'TXT', data: [value] })]]);
 }
 
 /** Apaga os TXT com esse nome (e esse valor, se informado). Só mexe nesse nome; nunca em outros registros. */
 export async function removeTxt(cfg, zone, fqdn, value = null) {
   for (let i = 0; i < 10; i++) {
-    const { records, serial } = await readZone(cfg, zone);
-    const hit = records.find((r) => r.type === 'TXT' && r.name === fqdn && (value === null || r.values.join('') === value));
-    if (!hit) return;
-    await call(cfg, 'mass_edit_zone', [['zone', zone], ['serial', serial], ['remove', hit.line]]);
+    const removed = await editZone(cfg, zone, ({ records }) => {
+      const hit = records.find((r) => r.type === 'TXT' && r.name === fqdn && (value === null || r.values.join('') === value));
+      return hit ? [['remove', hit.line]] : null;
+    });
+    if (!removed) return;
   }
 }
 

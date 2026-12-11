@@ -23,12 +23,13 @@ Built with **plain HTML, CSS and JavaScript** on the front end and a **zero-depe
 - **Reports and calendar**: weekly created vs. completed chart, per-person and per-board performance, firmware activity; monthly calendar with drag to reschedule
 - **AI integration**: built-in **MCP server** (`POST /api/mcp`) with **43 tools** (tasks, firmware, scheduling, technicians, clients, scripts and brand assets), authenticated by personal API tokens (stored as SHA-256 hashes), so assistants like Claude can read and operate the app with the user's permissions
 - **Access profiles**: Support, Scheduling, Marketing and Admin (several per user). Each profile only changes its own area (boards are shared); money values are hidden (`******`, never sent by the server) from everyone outside Scheduling and Admin, including Excel exports and MCP results
+- **Full access profile**: meant for an AI bot connected through MCP. It can add, edit and delete any content in every area (including other people's items) and see money values, but can't see or manage users or settings (Google Maps, HTTPS, backup, self-update) and can't permanently delete from the trash
 - **Technician profile**: a login tied to a field technician that only sees their own schedule (no money values), confirms and checks off their visits and books days off, which block the scheduling calendar immediately and flag affected visits for rescheduling
 - **Real-time updates**: Server-Sent Events push only the change topic (never data) to open browsers; each screen refetches with the viewer's permissions, keeping filters and scroll, and waits while a dialog, drag or edit is in progress
 - **Day dashboard**: today's visits, visits missing check-off, my tasks, team overdue, amount owed to technicians and tomorrow's alerts
 - **Safety**: 30-day trash with restore, archived boards, automatic consistent SQLite backups
 - **Built-in HTTPS**: an admin enters the public hostname and the app obtains and renews a free Let's Encrypt certificate by itself (ACME dns-01 through the cPanel API when configured, so it works even when the ISP blocks ports 80 and 443 and the app is published on an alternative port such as 8443; otherwise tls-alpn-01 on port 443 with http-01 as fallback), serving HTTPS on 443 and redirecting port 80, with no reverse proxy or extra software. The plain-HTTP port keeps working on the office network
-- **Internet hardening**: login lockout per IP and per account, Secure cookies and HSTS over HTTPS, optional trusted-proxy mode, and a request handler that a malformed URL can't crash
+- **Internet hardening**: login lockout per IP and per account (an internet attacker can't lock users out from the office network), strong password policy (common passwords, the user's own name/e-mail and the company name are rejected; weak legacy passwords must be replaced at next login), session tokens stored only as SHA-256 hashes, Secure cookies and HSTS over HTTPS, optional trusted-proxy mode, and a request handler that a malformed URL can't crash
 - **Easy operations on Windows**: one-click export/import to move the server to another PC (with a lock so data never splits), auto-start as a Windows task, and in-app **self-update** from GitHub (backup, fast-forward, automatic restart)
 
 ## Screenshots
@@ -39,6 +40,12 @@ Built with **plain HTML, CSS and JavaScript** on the front end and a **zero-depe
 | ![Firmware](docs/screenshots/firmware.png) | ![Reports](docs/screenshots/reports.png) |
 | ![Weekly agenda](docs/screenshots/agenda.png) | ![Visit cost](docs/screenshots/visit.png) |
 | ![Closest technician](docs/screenshots/nearest.png) | ![Monthly closing](docs/screenshots/closing.png) |
+| ![Client page](docs/screenshots/client.png) | ![Technicians and prices](docs/screenshots/technicians.png) |
+| ![Equipment scripts](docs/screenshots/scripts.png) | ![Brand assets](docs/screenshots/brand.png) |
+| ![Calendar](docs/screenshots/calendar.png) | ![Trash](docs/screenshots/trash.png) |
+| ![Technician profile: home](docs/screenshots/tech-home.png) | ![Technician profile: my schedule](docs/screenshots/tech-agenda.png) |
+| ![Users and access profiles](docs/screenshots/users.png) | ![AI integration (MCP)](docs/screenshots/integrations.png) |
+| ![Built-in HTTPS with DNS validation](docs/screenshots/https.png) | ![Strong password required](docs/screenshots/strong-password.png) |
 
 *All data in the screenshots is fictional.*
 

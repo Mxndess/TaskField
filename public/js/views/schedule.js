@@ -2,7 +2,7 @@
 // e o formulário da visita com sugestão do técnico mais próximo e custo por km.
 import { api } from '../api.js';
 import { h, fill, icon, openModal, confirmDialog, toast, toastError, fmtDate, fmtRelative, todayISO } from '../dom.js';
-import { canEdit, canDeleteOwned, isAdmin, canSeeMoney } from '../app.js';
+import { canEdit, canDeleteOwned, hasFullContent as isAdmin, canSeeMoney } from '../app.js';
 import { addressField, createMap, dot, loadLeaflet, routeLink } from '../map.js';
 import { techForm, clientForm, KIND } from './people.js';
 

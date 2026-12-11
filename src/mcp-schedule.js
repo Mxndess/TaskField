@@ -292,7 +292,7 @@ export function scheduleTools(tool, { invoke, S, str, strOrNum, date, toolFail, 
     equipment: strOrNum('Modelo de equipamento (opcional)'), firmware_version: str('Versão de firmware a instalar (opcional, exige equipment)'),
     round_trip: bool('Cobrar ida e volta (padrão: sim)'), price_per_km: num('Valor por km desta visita (padrão: o do técnico)'),
     notes: str('Observações'),
-    force_block: bool('Só administrador: agendar mesmo com o técnico indisponível'),
+    force_block: bool('Só administrador ou Acesso total: agendar mesmo com o técnico indisponível'),
   };
 
   async function apptBody(a, u) {

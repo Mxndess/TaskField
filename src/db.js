@@ -1,5 +1,6 @@
 // Banco de dados SQLite embutido no Node (node:sqlite) — sem dependências externas.
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -18,7 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
   name          TEXT NOT NULL,
   email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member','viewer')),
+  role          TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member','viewer','content')),
   active        INTEGER NOT NULL DEFAULT 1,
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -505,6 +506,61 @@ export function tx(fn) {
     db.exec('ROLLBACK');
     throw e;
   }
+}
+
+// Perfil "Acesso total" (role = 'content'): o CHECK antigo da tabela users não aceita esse valor.
+// SQLite não altera CHECK: recria a tabela com todas as colunas atuais (procedimento oficial com foreign_keys OFF).
+{
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
+  if (!sql.includes("'content'")) {
+    const OLD = /CHECK\s*\(\s*role\s+IN\s*\(([^)]*)\)\s*\)/i;
+    if (!OLD.test(sql)) throw new Error('Formato inesperado da tabela users.');
+    const newSql = sql.replace(OLD, "CHECK (role IN ('admin','member','viewer','content'))")
+      .replace(/^CREATE TABLE\s+"?users"?/i, 'CREATE TABLE users_new');
+    const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => `"${c.name}"`).join(', ');
+    const indexes = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users' AND sql IS NOT NULL").all().map((r) => r.sql);
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('BEGIN');
+    try {
+      db.exec(newSql);
+      db.exec(`INSERT INTO users_new (${cols}) SELECT ${cols} FROM users`);
+      db.exec('DROP TABLE users');
+      db.exec('ALTER TABLE users_new RENAME TO users');
+      for (const ix of indexes) db.exec(ix);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+}
+
+// Senha fraca descoberta no login: a pessoa precisa criar uma senha forte antes de usar o sistema.
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'must_change_password')) {
+  db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
+}
+
+// Regra de senha forte (uma única vez): desconecta todo mundo, para cada pessoa entrar de novo e ter a senha
+// conferida no login. Quem tiver senha fraca cai na tela de criar uma senha forte; quem já tem senha boa só entra.
+if (!getSetting('strong_password_relogin')) {
+  tx(() => {
+    const n = db.prepare('DELETE FROM sessions').run().changes;
+    setSetting('strong_password_relogin', true);
+    if (n) console.log(`Senha forte: ${n} sessão(ões) encerrada(s) para conferir as senhas no próximo login.`);
+  });
+}
+
+// Sessões: o banco guarda só o hash do token (quem pegar um backup não consegue usar as sessões).
+// Converte uma única vez as sessões antigas, que estavam guardadas como texto.
+if (!getSetting('sessions_hashed')) {
+  tx(() => {
+    for (const { token } of db.prepare('SELECT token FROM sessions').all()) {
+      db.prepare('UPDATE sessions SET token = ? WHERE token = ?').run(createHash('sha256').update(token).digest('hex'), token);
+    }
+    setSetting('sessions_hashed', true);
+  });
 }
 
 export function logActivity({ boardId = null, cardId = null, userId, action, detail = '' }) {

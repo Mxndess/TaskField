@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { db, tx, UPLOAD_DIR } from '../db.js';
 import { fail, intId, readJson, receiveFile, str } from '../http.js';
-import { requireAdmin, requireAdminOrOwner } from '../auth.js';
+import { requireAdmin, requireAdminOrOwner, hasFullContent, requireFullContent } from '../auth.js';
 
 const MAX_FILE = (Number(process.env.SCRIPT_MAX_MB) || 50) * 1024 * 1024;
 
@@ -144,7 +144,7 @@ export default function register(r) {
   r.post('/api/scripts/:id/file', async ({ req, params, user }) => {
     const s = getScript(intId(params.id));
     // Primeiro envio: qualquer pessoa com edição. Substituir: administrador ou quem cadastrou.
-    if (s.file_stored && user.role !== 'admin' && s.created_by !== user.id) fail(403, 'Este script já tem arquivo. Só um administrador ou quem cadastrou pode substituí-lo.');
+    if (s.file_stored && !hasFullContent(user) && s.created_by !== user.id) fail(403, 'Este script já tem arquivo. Só um administrador ou quem cadastrou pode substituí-lo.');
     const name = cleanName(req.headers['x-filename']);
     if (!name) fail(400, 'Nome do arquivo ausente.');
     const stored = randomBytes(16).toString('hex');
@@ -171,7 +171,7 @@ export default function register(r) {
   });
 
   r.delete('/api/scripts/:id/file', ({ params, user }) => {
-    requireAdmin(user);
+    requireFullContent(user, 'remover arquivos de scripts');
     const s = getScript(intId(params.id));
     db.prepare('UPDATE equipment_scripts SET file_stored = NULL, file_name = NULL, file_size = NULL, file_sha256 = NULL WHERE id = ?').run(s.id);
     removeFile(s.file_stored);

@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import {
   h, fill, icon, fmtDate, fmtSize, fmtRelative, formModal, openMenu, confirmDialog, toast, toastError, todayISO, debounce, copyWithFeedback,
 } from '../dom.js';
-import { state, navigate, canEdit, isAdmin, canDeleteOwned } from '../app.js';
+import { state, navigate, canEdit, hasFullContent as isAdmin, canDeleteOwned } from '../app.js';
 
 const MAX_MB = 300;
 export const STATUS = {
@@ -318,7 +318,7 @@ export async function renderFirmwareModel(modelId) {
           h('td', null, u.quantity ?? '—'),
           h('td', { class: 'muted' }, u.user_name || '—'),
           h('td', { class: 'muted small', style: { maxWidth: '280px', whiteSpace: 'pre-wrap' } }, u.notes || ''),
-          h('td', null, (u.user_id === state.user.id || state.user.role === 'admin') &&
+          h('td', null, (u.user_id === state.user.id || isAdmin()) &&
             h('button', { class: 'icon-btn', 'aria-label': 'Excluir registro', onclick: async () => {
               if (!(await confirmDialog('Excluir este registro de atualização?', { okText: 'Excluir' }))) return;
               try { await api.del(`/api/updates/${u.id}`); await reload(); } catch (e) { toastError(e); }

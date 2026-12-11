@@ -7,6 +7,23 @@ Feito em **HTML, CSS e JavaScript puros**. O servidor é Node.js, **sem nenhuma 
 
 ![Quadro de tarefas](docs/screenshots/board.png)
 
+## Capturas de tela
+
+| | |
+|---|---|
+| ![Início (Painel do dia)](docs/screenshots/home.png) | ![Detalhes da tarefa](docs/screenshots/card.png) |
+| ![Firmware](docs/screenshots/firmware.png) | ![Relatórios](docs/screenshots/reports.png) |
+| ![Agenda da semana](docs/screenshots/agenda.png) | ![Custo da visita](docs/screenshots/visit.png) |
+| ![Técnico mais perto](docs/screenshots/nearest.png) | ![Fechamento mensal](docs/screenshots/closing.png) |
+| ![Página do cliente](docs/screenshots/client.png) | ![Técnicos e preços](docs/screenshots/technicians.png) |
+| ![Scripts de equipamento](docs/screenshots/scripts.png) | ![Marca e materiais](docs/screenshots/brand.png) |
+| ![Calendário](docs/screenshots/calendar.png) | ![Lixeira](docs/screenshots/trash.png) |
+| ![Perfil Técnico: início](docs/screenshots/tech-home.png) | ![Perfil Técnico: minha agenda](docs/screenshots/tech-agenda.png) |
+| ![Usuários e perfis de acesso](docs/screenshots/users.png) | ![Integração com IA (MCP)](docs/screenshots/integrations.png) |
+| ![HTTPS embutido com conferência pelo DNS](docs/screenshots/https.png) | ![Senha forte obrigatória](docs/screenshots/strong-password.png) |
+
+*Todos os dados das imagens são fictícios.*
+
 ## Como rodar
 
 Requisito: **Node.js 22.13 ou superior** (recomendado: 24).
@@ -98,7 +115,7 @@ Para instalações, manutenções, retiradas e trocas de equipamento. **Os técn
 
 ## Perfis e permissões
 
-Cada usuário tem um ou mais perfis: **Suporte**, **Agendamento**, **Marketing** ou **Administrador**. Quem tem dois perfis soma as permissões dos dois.
+Cada usuário tem um ou mais perfis: **Suporte**, **Agendamento**, **Marketing** ou **Administrador**. Quem tem dois perfis soma as permissões dos dois. Há também os perfis **Técnico** e **Acesso total**, descritos abaixo da tabela.
 
 | Ação | Suporte | Agendamento | Marketing | Administrador |
 |---|:-:|:-:|:-:|:-:|
@@ -118,6 +135,8 @@ Para quem não é do Agendamento nem administrador, os valores aparecem como `**
 As regras valem para o site, para a API REST e para a IA (MCP): a IA age com o perfil do dono do token.
 
 **Perfil Técnico**: um login ligado a um técnico da agenda (não combina com outros perfis). Ele vê só o **Início** (visitas de hoje e de amanhã, folgas) e a **Minha agenda** (calendário do mês), sem nenhum valor em dinheiro. Pode confirmar e concluir as próprias visitas (com observação, que entra no fim das observações da visita; concluir só no dia ou depois) e marcar folgas a partir de hoje. A folga vale na hora e bloqueia a agenda: o Agendamento não consegue marcar visita para ele nesse período (só um administrador força). Se já houver visita marcada, ela aparece em "Remarcar: técnico indisponível" no Painel do dia do Agendamento. Ele só apaga as folgas que ele mesmo marcou.
+
+**Perfil Acesso total**: pensado para um robô de IA (ex.: ligado pela Integração com IA). Adiciona, edita e exclui **qualquer conteúdo de todos os setores**, inclusive o que outras pessoas criaram, vê os valores em dinheiro, restaura da lixeira e pode agendar um técnico indisponível. **Não** vê a tela de Usuários, não cria, edita nem desativa usuários, não vê as configurações (Google Maps, Acesso pela internet, Backup, Atualização do sistema) e não apaga itens de vez da lixeira. Não combina com o perfil Técnico.
 
 **Lixeira**: tarefas, quadros, modelos e versões excluídos ficam restauráveis por 30 dias, com comentários, anexos, arquivos e vínculos. Depois disso, o servidor apaga tudo de vez automaticamente (ao iniciar e a cada 6 horas), inclusive os arquivos em disco.
 
@@ -151,6 +170,9 @@ Como funciona:
 
 - **Login:** 10 senhas erradas seguidas do mesmo IP, ou 10 erradas na mesma conta (vindas de qualquer lugar), bloqueiam novas tentativas por 15 minutos. Na troca de senha, 5 erros da senha atual também bloqueiam. Cada login recusado fica registrado no log com o e-mail e o IP.
 - **Trocar a senha** desconecta a conta de todos os outros aparelhos.
+- **Senha forte:** mínimo de 8 caracteres, misturando letras com números ou símbolos. São recusadas senhas comuns (ex.: `Senha12345`, `qwerty123`), com o nome ou o e-mail da pessoa, ou com o nome da empresa ou do sistema. Vale para o primeiro administrador, para os usuários criados pelo admin e para a troca de senha. A nova senha precisa ser diferente da atual.
+- **Senhas antigas fracas:** como o banco guarda a senha embaralhada, ela só é conferida no login. Se não seguir as regras, a pessoa entra numa tela que pede uma senha forte e não consegue usar o sistema até trocar. A atualização que trouxe essa regra desconecta todo mundo uma única vez. Tokens da integração com IA não são afetados.
+- **Sessões:** o banco guarda só o hash do token de sessão, então uma cópia do backup não permite entrar no sistema. O bloqueio por conta não vale para IPs da rede local, para um ataque pela internet não trancar o administrador do lado de dentro.
 - **HTTPS:** quando o acesso é por HTTPS, o cookie de login sai marcado como `Secure` e o navegador recebe `Strict-Transport-Security` (passa a usar só HTTPS por 1 ano). Pela rede local, em `http://`, nada muda.
 - **Estabilidade:** nenhuma requisição malformada derruba o servidor. Erros inesperados ficam no log e a pessoa recebe um erro 400 ou 500.
 - Sessões vencidas são apagadas do banco junto com a limpeza da lixeira.

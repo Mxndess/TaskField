@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { db, tx, UPLOAD_DIR } from '../db.js';
 import { fail, intId, readJson, receiveFile, str, dateOrNull } from '../http.js';
-import { requireAdmin, requireAdminOrOwner } from '../auth.js';
+import { requireAdmin, requireAdminOrOwner, hasFullContent, requireFullContent } from '../auth.js';
 
 const MAX_FILE = (Number(process.env.FIRMWARE_MAX_MB) || 300) * 1024 * 1024;
 const STATUSES = ['dev', 'testing', 'stable', 'deprecated'];
@@ -177,7 +177,7 @@ export default function register(r) {
   });
 
   r.delete('/api/versions/:id', ({ params, user }) => {
-    requireAdmin(user);
+    requireFullContent(user, 'excluir versões');
     const v = getVersion(intId(params.id));
     // Vai para a lixeira com os arquivos (restaurável por 30 dias). Deixa de ser a "atual".
     db.prepare("UPDATE firmware_versions SET deleted_at = datetime('now'), deleted_by = ?, is_current = 0 WHERE id = ?").run(user.id, v.id);
@@ -187,9 +187,9 @@ export default function register(r) {
   // ---------- Arquivos da versão (source = .zip do código, binary = firmware compilado) ----------
   r.post('/api/versions/:id/files/:kind', async ({ req, params, user }) => {
     const v = getVersion(intId(params.id));
-    const kind = KINDS[params.kind] || fail(404, 'Tipo de arquivo inválido.');
+    const kind = (Object.hasOwn(KINDS, params.kind) && KINDS[params.kind]) || fail(404, 'Tipo de arquivo inválido.');
     // Enviar pela primeira vez: todos. Substituir um arquivo existente apaga o anterior: só administrador.
-    if (v[`${kind}_stored`] && user.role !== 'admin') fail(403, 'Esta versão já tem arquivo. Só um administrador pode substituí-lo.');
+    if (v[`${kind}_stored`] && !hasFullContent(user)) fail(403, 'Esta versão já tem arquivo. Só um administrador pode substituí-lo.');
     const name = cleanName(req.headers['x-filename']);
     if (!name) fail(400, 'Nome do arquivo ausente.');
     if (kind === 'source' && !/\.zip$/i.test(name)) fail(400, 'O código-fonte deve ser enviado como arquivo .zip.');
@@ -209,7 +209,7 @@ export default function register(r) {
 
   r.get('/api/versions/:id/files/:kind', ({ params, res }) => {
     const v = getVersion(intId(params.id));
-    const kind = KINDS[params.kind] || fail(404, 'Tipo de arquivo inválido.');
+    const kind = (Object.hasOwn(KINDS, params.kind) && KINDS[params.kind]) || fail(404, 'Tipo de arquivo inválido.');
     const stored = v[`${kind}_stored`];
     const path = stored && join(UPLOAD_DIR, stored);
     if (!path || !existsSync(path)) fail(404, 'Arquivo não encontrado.');
@@ -223,9 +223,9 @@ export default function register(r) {
   });
 
   r.delete('/api/versions/:id/files/:kind', ({ params, user }) => {
-    requireAdmin(user);
+    requireFullContent(user, 'remover arquivos de versões');
     const v = getVersion(intId(params.id));
-    const kind = KINDS[params.kind] || fail(404, 'Tipo de arquivo inválido.');
+    const kind = (Object.hasOwn(KINDS, params.kind) && KINDS[params.kind]) || fail(404, 'Tipo de arquivo inválido.');
     db.prepare(`UPDATE firmware_versions SET ${kind}_stored = NULL, ${kind}_name = NULL, ${kind}_size = NULL, ${kind}_sha256 = NULL WHERE id = ?`).run(v.id);
     removeFile(v[`${kind}_stored`]);
     return { version: publicVersion(getVersion(v.id)) };
@@ -250,7 +250,7 @@ export default function register(r) {
   r.delete('/api/updates/:id', ({ params, user }) => {
     const u = db.prepare('SELECT * FROM firmware_updates WHERE id = ?').get(intId(params.id));
     if (!u) fail(404, 'Registro não encontrado.');
-    if (u.user_id !== user.id && user.role !== 'admin') fail(403, 'Só quem registrou ou um administrador pode excluir.');
+    if (u.user_id !== user.id && !hasFullContent(user)) fail(403, 'Só quem registrou ou um administrador pode excluir.');
     db.prepare('DELETE FROM firmware_updates WHERE id = ?').run(u.id);
     return { ok: true };
   });

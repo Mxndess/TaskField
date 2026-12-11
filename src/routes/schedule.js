@@ -2,7 +2,7 @@
 // sugestão do técnico mais próximo (distância por estrada) e fechamento mensal de pagamentos.
 import { db, tx } from '../db.js';
 import { fail, intId, readJson, str, dateOrNull, HttpError } from '../http.js';
-import { requireAdminOrOwner, canSeeMoney } from '../auth.js';
+import { requireAdminOrOwner, canSeeMoney, hasFullContent } from '../auth.js';
 import { geocode, distance, distancesFrom, straightKm, hasCoords } from '../geo.js';
 import { enabled as googleOn, googleAutocomplete, googlePlace, warnOnce } from '../google.js';
 import { buildXlsx, XLSX_MIME } from '../xlsx.js';
@@ -245,13 +245,13 @@ function checkBlocks(next, cur, b, user) {
   const tech = getTech(next.technician_id);
   const msg = `${tech.name} está indisponível em ${fmtBR(next.date)} (${hits.map(describeBlock).join('; ')}).`;
   if (b.force_block) {
-    if (user.role !== 'admin') fail(403, `${msg} Só um administrador pode agendar mesmo assim.`);
+    if (!hasFullContent(user)) fail(403, `${msg} Só um administrador pode agendar mesmo assim.`);
     next.block_override_by = user.id;
     next.block_override_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
     return;
   }
-  throw new HttpError(409, user.role === 'admin' ? msg : `${msg} Escolha outro técnico ou outra data, ou peça a um administrador.`,
-    { code: 'technician_blocked', can_force: user.role === 'admin' });
+  throw new HttpError(409, hasFullContent(user) ? msg : `${msg} Escolha outro técnico ou outra data, ou peça a um administrador.`,
+    { code: 'technician_blocked', can_force: hasFullContent(user) });
 }
 
 /** Outros agendamentos ativos do mesmo técnico no mesmo dia que batem com o horário. */
