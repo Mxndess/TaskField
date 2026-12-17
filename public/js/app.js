@@ -98,6 +98,7 @@ async function boot() {
 // ---------- Tempo real ----------
 // O servidor avisa (sem dados) quando algo muda; a tela atual recarrega se o assunto for dela.
 let live = null;
+let liveResumed = false; // reabriu depois de voltar do cache de "voltar" do navegador
 let livePending = false;
 let liveTimer = null;
 function viewTopics(hash) {
@@ -145,7 +146,7 @@ function connectLive() {
   live = new EventSource(`/api/events?tab=${TAB_ID}`);
   live.onmessage = (e) => { try { onLive(JSON.parse(e.data).topics || []); } catch {} };
   live.onopen = async () => {
-    if (!opened) { opened = true; return; }
+    if (!opened) { opened = true; if (!liveResumed) return; liveResumed = false; }
     // Reconectou (servidor reiniciou ou meu perfil mudou): confere o perfil e atualiza a tela.
     try {
       const { user } = await api.get('/api/auth/me');
@@ -156,6 +157,11 @@ function connectLive() {
     applyLive();
   };
 }
+// Página guardada no cache de "voltar" do navegador: fecha a conexão de tempo real (senão ela segue
+// aberta e ocupa uma das ~6 conexões que o navegador permite por site) e reabre ao voltar, conferindo
+// o perfil e atualizando a tela com o que mudou enquanto a página estava guardada.
+window.addEventListener('pagehide', () => { live?.close(); live = null; });
+window.addEventListener('pageshow', (e) => { if (e.persisted && state.user) { liveResumed = true; connectLive(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && livePending) applyLive(); });
 // Fechou uma janela (modal) com aviso pendente: aplica.
 new MutationObserver(() => { if (livePending && !document.querySelector('.modal-backdrop')) { clearTimeout(liveTimer); liveTimer = setTimeout(applyLive, 300); } })
