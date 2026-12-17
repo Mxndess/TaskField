@@ -12,7 +12,7 @@ const TOOLS = [
     ['search_tasks', 'Busca tarefas por texto, quadro, responsável, status, etiqueta ou firmware', 'Tarefas atrasadas do Diego'],
     ['get_task', 'Detalhes de uma tarefa: descrição, checklist, comentários, anexos', 'Abre a tarefa 42'],
     ['my_tasks', 'Suas tarefas em aberto, por prazo', 'O que eu tenho para fazer?'],
-    ['list_users', 'Pessoas ativas para atribuir tarefas', 'Quem usa o Planner?'],
+    ['list_users', 'Pessoas ativas para atribuir tarefas', 'Quem usa o TaskField?'],
     ['create_task', 'Cria tarefa com coluna, prazo, prioridade, responsáveis e etiquetas', 'Cria uma tarefa urgente para o Diego até sexta'],
     ['update_task', 'Move, conclui, renomeia, muda prazo, prioridade, responsáveis ou etiquetas', 'Move a tarefa 42 para Concluído'],
     ['add_comment', 'Comenta numa tarefa (em seu nome)', 'Comenta na 42 que o cliente aprovou'],

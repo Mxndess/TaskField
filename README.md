@@ -30,6 +30,7 @@ Built with **plain HTML, CSS and JavaScript** on the front end and a **zero-depe
 - **Safety**: 30-day trash with restore, archived boards, automatic consistent SQLite backups
 - **Built-in HTTPS**: an admin enters the public hostname and the app obtains and renews a free Let's Encrypt certificate by itself (ACME dns-01 through the cPanel API when configured, so it works even when the ISP blocks ports 80 and 443 and the app is published on an alternative port such as 8443; otherwise tls-alpn-01 on port 443 with http-01 as fallback), serving HTTPS on 443 and redirecting port 80, with no reverse proxy or extra software. The plain-HTTP port keeps working on the office network
 - **Internet hardening**: login lockout per IP and per account (an internet attacker can't lock users out from the office network), strong password policy (common passwords, the user's own name/e-mail and the company name are rejected; weak legacy passwords must be replaced at next login), session tokens stored only as SHA-256 hashes, Secure cookies and HSTS over HTTPS, optional trusted-proxy mode, and a request handler that a malformed URL can't crash
+- **Bold dark theme or clean light theme**: a sun/moon toggle saved per browser, a login screen with an animated technician route, a resizable and collapsible sidebar, license plates added one by one with suggestions from the client's past visits, and a client vehicles tab grouped by visit with a date filter and plate search
 - **Easy operations on Windows**: one-click export/import to move the server to another PC (with a lock so data never splits), auto-start as a Windows task, and in-app **self-update** from GitHub (backup, fast-forward, automatic restart)
 
 ## Screenshots
@@ -46,6 +47,7 @@ Built with **plain HTML, CSS and JavaScript** on the front end and a **zero-depe
 | ![Technician profile: home](docs/screenshots/tech-home.png) | ![Technician profile: my schedule](docs/screenshots/tech-agenda.png) |
 | ![Users and access profiles](docs/screenshots/users.png) | ![AI integration (MCP)](docs/screenshots/integrations.png) |
 | ![Built-in HTTPS with DNS validation](docs/screenshots/https.png) | ![Strong password required](docs/screenshots/strong-password.png) |
+| ![Login](docs/screenshots/login.png) | ![Light theme](docs/screenshots/home-light.png) |
 
 *All data in the screenshots is fictional.*
 

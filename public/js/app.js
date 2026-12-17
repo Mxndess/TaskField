@@ -1,6 +1,7 @@
 // Ponto de entrada: autenticação, layout e roteamento por hash.
 import { api, TAB_ID } from './api.js';
-import { h, clear, fill, icon, avatar, toastError, profileLabel } from './dom.js';
+import { h, clear, fill, icon, avatar, toastError, profileLabel, applyTheme, themeButton } from './dom.js';
+
 import { renderLogin, renderStrongPassword } from './views/login.js';
 import { renderHome, newBoardModal } from './views/home.js';
 import { renderTasks } from './views/tasks.js';
@@ -20,6 +21,8 @@ import { openShareDialog } from './views/share.js';
 import { renderScripts } from './views/scripts.js';
 import { renderBrand } from './views/brand.js';
 import { renderTechHome, renderMySchedule } from './views/tech.js';
+
+applyTheme(); // antes de desenhar qualquer tela, para não piscar o tema errado
 
 export const state = {
   user: null,
@@ -169,21 +172,80 @@ function buildShell() {
         h('img', { src: '/img/logo-taskfield.svg', alt: 'TaskField' })),
       main));
   main.style.flex = '1';
+  setupSidebarResize(app);
   shell = { app, sidebar, main };
   ['quadros', ...AREAS].forEach((a) => document.body.classList.toggle(`no-${a}`, !canEdit(a)));
   fill(root, app);
   renderSidebar();
 }
 
+// ---------- Menu lateral: largura ajustável e recolhível (guardado no navegador) ----------
+const SIDEBAR_KEY = 'planner-sidebar';
+const SIDEBAR_MIN = 200, SIDEBAR_MAX = 380, SIDEBAR_DEFAULT = 248, SIDEBAR_COLLAPSED = 72;
+function sidebarPrefs() {
+  try { return { width: SIDEBAR_DEFAULT, collapsed: false, ...JSON.parse(localStorage.getItem(SIDEBAR_KEY) || '{}') }; } catch { return { width: SIDEBAR_DEFAULT, collapsed: false }; }
+}
+function setupSidebarResize(app) {
+  let prefs = sidebarPrefs();
+  const save = () => { try { localStorage.setItem(SIDEBAR_KEY, JSON.stringify(prefs)); } catch {} };
+  const clamp = (w) => Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(w)));
+  const toggle = h('button', { class: 'sidebar-toggle', type: 'button' });
+  const apply = () => {
+    app.classList.toggle('nav-collapsed', prefs.collapsed);
+    app.style.setProperty('--sidebar', `${prefs.collapsed ? SIDEBAR_COLLAPSED : clamp(prefs.width)}px`);
+    const label = prefs.collapsed ? 'Expandir o menu' : 'Recolher o menu';
+    toggle.title = label; toggle.setAttribute('aria-label', label);
+    toggle.replaceChildren(icon(prefs.collapsed ? 'right' : 'left'));
+    handle.setAttribute('aria-valuenow', String(prefs.collapsed ? SIDEBAR_COLLAPSED : clamp(prefs.width)));
+  };
+  const setCollapsed = (c) => { prefs.collapsed = c; apply(); save(); };
+  const handle = h('div', {
+    class: 'sidebar-resizer', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Largura do menu',
+    'aria-valuemin': String(SIDEBAR_MIN), 'aria-valuemax': String(SIDEBAR_MAX),
+    title: 'Arraste para mudar a largura do menu. Clique duas vezes para recolher ou expandir.',
+    ondblclick: () => setCollapsed(!prefs.collapsed),
+    onkeydown: (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCollapsed(!prefs.collapsed); return; }
+      const step = e.key === 'ArrowRight' ? 16 : e.key === 'ArrowLeft' ? -16 : 0;
+      if (!step) return;
+      e.preventDefault();
+      if (prefs.collapsed) { if (step > 0) setCollapsed(false); return; }
+      if (step < 0 && prefs.width <= SIDEBAR_MIN) { setCollapsed(true); return; }
+      prefs.width = clamp(prefs.width + step); apply(); save();
+    },
+    onpointerdown: (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      app.classList.add('resizing');
+      const move = (ev) => {
+        const x = ev.clientX;
+        if (x < SIDEBAR_MIN - 60) { if (!prefs.collapsed) { prefs.collapsed = true; apply(); } return; }
+        prefs.collapsed = false; prefs.width = clamp(x); apply();
+      };
+      const up = () => {
+        app.classList.remove('resizing');
+        handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+        save();
+      };
+      handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+    },
+  });
+  toggle.addEventListener('click', () => setCollapsed(!prefs.collapsed));
+  app.append(handle, toggle);
+  apply();
+}
+
 function renderSidebar() {
   const { sidebar } = shell;
   const hash = location.hash || '#/';
-  const link = (href, ico, label, extra) => h('a', { class: `nav-link${hash === href || (href !== '#/' && hash.startsWith(href + '/')) ? ' active' : ''}`, href }, icon(ico), h('span', { class: 'label' }, label), extra);
+  const link = (href, ico, label, extra) => h('a', { class: `nav-link${hash === href || (href !== '#/' && hash.startsWith(href + '/')) ? ' active' : ''}`, href, title: label }, icon(ico), h('span', { class: 'label' }, label), extra);
   const userBox = () => h('div', { class: 'user-box' },
     avatar(state.user, 'lg'),
     h('a', { class: 'info', href: '#/profile', style: { color: 'inherit', textDecoration: 'none' } },
       h('div', { class: 'name' }, state.user.name),
       h('div', { class: 'role' }, profileLabel(state.user))),
+    themeButton(),
     h('button', { class: 'icon-btn', title: 'Sair', 'aria-label': 'Sair', onclick: logout }, icon('logout')));
 
   if (isTechnician()) {
@@ -203,7 +265,7 @@ function renderSidebar() {
     h('div', { class: 'nav-section' }, 'Quadros',
       h('button', { class: 'icon-btn', 'data-write': true, style: { width: '24px', height: '24px' }, 'aria-label': 'Novo quadro', title: 'Novo quadro', onclick: () => newBoardModal() }, icon('plus'))),
     state.boards.length
-      ? state.boards.map((b) => h('a', { class: `nav-link${hash === `#/board/${b.id}` ? ' active' : ''}`, href: `#/board/${b.id}` },
+      ? state.boards.map((b) => h('a', { class: `nav-link${hash === `#/board/${b.id}` ? ' active' : ''}`, href: `#/board/${b.id}`, title: b.name },
         h('span', { class: 'dot', style: { background: b.color } }), h('span', { class: 'label' }, b.name),
         b.cards_late > 0 && h('span', { class: 'badge red', title: 'Tarefas atrasadas' }, b.cards_late)))
       : h('div', { class: 'faint small', style: { padding: '4px 10px' } }, 'Nenhum quadro ainda'),
@@ -230,7 +292,8 @@ function renderSidebar() {
       h('a', { class: 'info', href: '#/profile', style: { color: 'inherit', textDecoration: 'none' } },
         h('div', { class: 'name' }, state.user.name),
         h('div', { class: 'role' }, profileLabel(state.user))),
-      h('button', { class: 'icon-btn', title: 'Sair', 'aria-label': 'Sair', onclick: logout }, icon('logout'))),
+      themeButton(),
+    h('button', { class: 'icon-btn', title: 'Sair', 'aria-label': 'Sair', onclick: logout }, icon('logout'))),
   );
 }
 

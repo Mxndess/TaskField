@@ -21,6 +21,7 @@ Feito em **HTML, CSS e JavaScript puros**. O servidor é Node.js, **sem nenhuma 
 | ![Perfil Técnico: início](docs/screenshots/tech-home.png) | ![Perfil Técnico: minha agenda](docs/screenshots/tech-agenda.png) |
 | ![Usuários e perfis de acesso](docs/screenshots/users.png) | ![Integração com IA (MCP)](docs/screenshots/integrations.png) |
 | ![HTTPS embutido com conferência pelo DNS](docs/screenshots/https.png) | ![Senha forte obrigatória](docs/screenshots/strong-password.png) |
+| ![Tela de login](docs/screenshots/login.png) | ![Tema claro](docs/screenshots/home-light.png) |
 
 *Todos os dados das imagens são fictícios.*
 
@@ -112,6 +113,13 @@ Para instalações, manutenções, retiradas e trocas de equipamento. **Os técn
 - Cada registro é uma **versão de script** (ex.: `ScriptHorizonte1.2`) de um modelo de equipamento (os mesmos modelos do Firmware), com um arquivo, observações e SHA-256
 - Pode ser **genérico** ou atribuído a um ou mais **clientes**; a página do cliente mostra os scripts dele
 - Filtros por equipamento e cliente, visualização do conteúdo em texto e integração com a lixeira
+
+## Aparência e navegação
+
+- **Tema escuro (padrão) ou claro**: o botão de sol/lua no rodapé do menu troca o tema. A escolha fica salva no navegador de cada pessoa.
+- **Menu lateral ajustável**: arraste a borda direita para mudar a largura, ou recolha (botão de seta no alto do menu ou clique duplo na borda) para ficar só com os ícones. Também fica salvo no navegador.
+- **Placas na visita**: adicionadas uma a uma (ou coladas várias de uma vez), com as placas já atendidas do cliente como sugestão. Placas fora do formato ABC1234/ABC1D23 são recusadas. A quantidade de veículos acompanha o número de placas.
+- **Aba Veículos do cliente**: lista as visitas com placas, cada uma com todas as placas juntas, com filtro de período (atalhos e datas De/Até) e busca por placa; clicar numa placa mostra o histórico dela.
 
 ## Perfis e permissões
 

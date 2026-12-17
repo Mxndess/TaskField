@@ -5,6 +5,7 @@ import { h, fill, icon, openModal, confirmDialog, toast, toastError, fmtDate, fm
 import { canEdit, canDeleteOwned, hasFullContent as isAdmin, canSeeMoney } from '../app.js';
 import { addressField, createMap, dot, loadLeaflet, routeLink } from '../map.js';
 import { techForm, clientForm, KIND } from './people.js';
+import { plateEditor } from '../plates.js';
 
 /** Nomes dos tipos de serviço (todos, inclusive inativos). Preenchido por loadServiceTypes(). */
 export const TYPES = { installation: 'Instalação', maintenance: 'Manutenção', removal: 'Retirada', swap: 'Troca de equipamento' };
@@ -191,9 +192,11 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
   const date = inp(cur.date, { type: 'date', required: true });
   const start = inp(cur.start_time, { type: 'time' });
   const end = inp(cur.end_time, { type: 'time' });
-  const vehicles = h('textarea', { class: 'input', rows: 2, value: cur.vehicles || '', placeholder: 'Placas separadas por vírgula. Ex.: ABC1D23, XYZ9K88',
-    oninput: () => { const n = vehicles.value.split(/[\s,;]+/).filter(Boolean).length; if (n && !countTouched) count.value = n; } });
-  let countTouched = !!a;
+  // Placas: uma por vez, com as já atendidas do cliente como sugestão. A quantidade acompanha enquanto não for mexida à mão.
+  const vehicles = plateEditor({ value: cur.vehicles, editable,
+    onChange: (list) => { if (list.length && !countTouched) { count.value = list.length; count.dispatchEvent(new Event('input')); countTouched = false; } } });
+  vehicles.setClient(cur.client_id);
+  let countTouched = !!a && Number(cur.vehicles_count) !== (cur.vehicles ? vehicles.plates().length : 0);
   const count = inp(cur.vehicles_count ?? 1, { type: 'number', min: '0', step: '1', oninput: () => { countTouched = true; } });
   const notes = h('textarea', { class: 'input', rows: 3, value: cur.notes || '', placeholder: 'O que precisa ser feito, acesso ao local, contato no dia…' });
   const addr = addressField({ address: cur.address, lat: cur.lat, lng: cur.lng, label: 'Local da visita', onChange: () => { onLocationChange(); } });
@@ -349,6 +352,7 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
   }
   function onClientChange() {
     const c = clients.find((x) => String(x.id) === client.value);
+    vehicles.setClient(client.value || null);
     if (c) { addr.set({ address: c.address, lat: c.lat, lng: c.lng }); onLocationChange(); }
   }
   function onLocationChange() {
@@ -408,7 +412,7 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
           linesBox, addLineBtn,
           h('small', { class: 'faint' }, 'Os valores vêm da tabela do técnico e podem ser ajustados só nesta visita.')),
         section('Veículos e equipamento',
-          h('div', { class: 'grid-veh' }, field('Placas', vehicles), field('Qtd. veículos', count)),
+          h('div', { class: 'grid-veh' }, h('div', { class: 'field' }, h('span', null, 'Placas'), vehicles.el), field('Qtd. veículos', count)),
           h('div', { class: 'grid-2' }, field('Modelo do equipamento', model), field('Versão de firmware', version)),
           registerRow,
           cur.firmware_update_id && h('p', { class: 'small', style: { color: 'var(--green)' } }, icon('check'), ' Atualização em campo registrada. ',
@@ -461,7 +465,7 @@ export async function openAppointment({ id = null, preset = {} } = {}, onSaved) 
       status: status.value, client_id: client.value || null, technician_id: tech.value || null,
       services: lines.map((l) => ({ key: l.key.value, quantity: lineQty(l), unit_price: l.price.value === '' ? null : l.price.value, unit: l.unit.value })),
       date: date.value, start_time: start.value || null, end_time: end.value || null,
-      address: p.address, lat: p.lat, lng: p.lng, vehicles: vehicles.value, vehicles_count: count.value,
+      address: p.address, lat: p.lat, lng: p.lng, vehicles: vehicles.value(), vehicles_count: count.value,
       model_id: model.value || null, version_id: version.value || null, notes: notes.value,
       round_trip: roundTrip.checked, price_per_km: ppk.value === '' ? null : ppk.value,
       final_cost: finalCost.value === '' ? null : finalCost.value, paid: paid.checked, register_firmware: registerFw.checked,

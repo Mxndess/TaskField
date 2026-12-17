@@ -25,6 +25,8 @@ export async function renderClientPage(id) {
   if (tab === 'costs' && !canSeeMoney()) tab = 'visits';
   let showCanceled = false;
   let plateQuery = '';
+  let plateFrom = '';
+  let plateTo = '';
   let map = null;
   const head = h('div');
   const kpisEl = h('div');
@@ -132,35 +134,69 @@ export async function renderClientPage(id) {
         history.length ? table(history) : h('p', { class: 'muted small', style: { padding: '14px 20px' } }, 'Nenhuma visita passada.')));
   }
 
+  // Veículos: as visitas com placas no período, cada uma com todas as placas atendidas juntas.
+  // Buscar uma placa mostra o histórico dela; clicar numa placa faz essa busca.
   function vehiclesTab() {
     if (!o.vehicles.length) {
       return empty('Nenhuma placa registrada nas visitas deste cliente.',
-        h('p', { class: 'faint small', style: { marginTop: '6px' } }, 'Digite as placas no campo "Placas" da visita (ex.: ABC1D23, XYZ9K88) para montar o histórico por veículo.'));
+        h('p', { class: 'faint small', style: { marginTop: '6px' } }, 'Adicione as placas na caixa "Placas" da visita para montar o histórico por veículo.'));
     }
+    const today = new Date().toLocaleDateString('sv-SE');
+    const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('sv-SE'); };
+    const PRESETS = [
+      ['Tudo', '', ''],
+      ['Este mês', today.slice(0, 8) + '01', ''],
+      ['Últimos 90 dias', daysAgo(90), ''],
+      [`Ano de ${today.slice(0, 4)}`, today.slice(0, 4) + '-01-01', today.slice(0, 4) + '-12-31'],
+    ];
     const q = plateQuery.replace(/[^A-Z0-9]/gi, '').toUpperCase();
-    const list = o.vehicles.filter((v) => !q || v.plate.includes(q));
-    const body = h('tbody', null, list.map((v) => {
-      const detail = h('tr', { class: 'hidden plate-detail' }, h('td', { colspan: 5 },
-        h('div', { class: 'plate-history' }, v.visits.map((x) => h('div', { class: 'row small plate-line', onclick: () => openVisit(x) },
-          h('span', { class: 'mono faint' }, fmtDate(x.date)), statusBadge(x.status), h('span', { class: 'grow' }, x.services),
-          x.equipment && h('span', { class: 'faint' }, x.equipment), h('span', { class: 'faint' }, x.technician || '—'))))));
-      return [h('tr', { onclick: () => detail.classList.toggle('hidden') },
-        h('td', { class: 'mono' }, h('b', null, v.plate)),
-        h('td', { class: 'small' }, fmtDate(v.last.date), h('div', { class: 'faint' }, v.last.services)),
-        h('td', { class: 'small hide-sm' }, v.last.equipment || '—'),
-        h('td', { class: 'small hide-sm' }, v.last.technician || '—'),
-        h('td', { class: 'num' }, h('span', { class: 'badge' }, v.visits.length))), detail];
-    }));
+    const inPeriod = (a) => (!plateFrom || a.date >= plateFrom) && (!plateTo || a.date <= plateTo);
+    const visits = o.appointments.filter((a) => a.status !== 'canceled' && a.plates.length && inPeriod(a) && (!q || a.plates.some((p) => p.includes(q))));
+    const platesIn = new Set(visits.flatMap((a) => a.plates.filter((p) => !q || p.includes(q))));
+    const single = q && platesIn.size === 1 ? [...platesIn][0] : null;
+
+    const keepFocus = (key, fn) => (e) => {
+      const pos = e.target.selectionStart;
+      fn(e.target.value); renderContent();
+      const i = content.querySelector(`[data-key="${key}"]`);
+      i?.focus(); if (pos != null) try { i.setSelectionRange(pos, pos); } catch {}
+    };
+    const dateInput = (key, value, set) => h('input', { class: 'input', type: 'date', value, 'data-key': key, onchange: keepFocus(key, set) });
+    const presetOn = (f, t) => plateFrom === f && plateTo === t;
+    const toolbar = h('div', { class: 'veh-toolbar' },
+      h('div', { class: 'veh-presets' }, PRESETS.map(([label, f, t]) => h('button', { type: 'button', class: `btn ghost sm${presetOn(f, t) ? ' active' : ''}`,
+        onclick: () => { plateFrom = f; plateTo = t; renderContent(); } }, label))),
+      h('label', { class: 'veh-date' }, h('span', { class: 'faint small' }, 'De'), dateInput('from', plateFrom, (v) => { plateFrom = v; })),
+      h('label', { class: 'veh-date' }, h('span', { class: 'faint small' }, 'Até'), dateInput('to', plateTo, (v) => { plateTo = v; })),
+      h('input', { class: 'input veh-search', type: 'search', placeholder: 'Buscar placa…', value: plateQuery, 'data-key': 'q',
+        oninput: keepFocus('q', (v) => { plateQuery = v; }) }));
+
+    const summary = single
+      ? h('div', { class: 'veh-summary' }, h('b', null, `Placa ${single}`), ` · ${visits.length} visita(s) no período`,
+        h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { plateQuery = ''; renderContent(); } }, icon('close'), 'Limpar busca'))
+      : h('div', { class: 'veh-summary' }, h('b', null, `${platesIn.size} placa(s)`), ` em ${visits.length} visita(s) no período`);
+
+    const chip = (p) => h('button', { type: 'button', class: `plate-chip${q && p.includes(q) ? ' hit' : ''}`, title: `Ver o histórico de ${p}`,
+      onclick: (e) => { e.stopPropagation(); plateQuery = p; renderContent(); } }, h('b', null, p));
+    const rows = visits.map((a) => h('tr', { onclick: () => openVisit(a), title: 'Abrir a visita' },
+      h('td', { class: 'small', style: { whiteSpace: 'nowrap' } }, h('b', null, fmtDate(a.date)), h('div', { class: 'faint' }, timeOf(a))),
+      h('td', { class: 'small' }, a.services_label, h('div', { class: 'faint' }, a.technician_name || 'sem técnico')),
+      h('td', { class: 'small hide-sm' }, a.model_name ? `${a.model_name}${a.version_text ? ' ' + a.version_text : ''}` : '—'),
+      h('td', null, h('div', { class: 'veh-plates' }, a.plates.map(chip),
+        a.vehicles_count > a.plates.length && h('span', { class: 'faint small' }, `+${a.vehicles_count - a.plates.length} sem placa`))),
+      h('td', null, statusBadge(a.status))));
+
     return h('section', { class: 'panel' },
-      h('div', { class: 'panel-head' }, icon('truck'), h('h3', { class: 'grow' }, 'Veículos'),
-        h('input', { class: 'input', type: 'search', placeholder: 'Buscar placa…', value: plateQuery, style: { width: '160px' },
-          oninput: (e) => { plateQuery = e.target.value; const pos = e.target.selectionStart; renderContent(); const i = content.querySelector('input[type=search]'); i?.focus(); i?.setSelectionRange(pos, pos); } })),
-      h('div', { style: { overflowX: 'auto' } }, h('table', { class: 'table compact clickable' },
-        h('thead', null, h('tr', null, h('th', null, 'Placa'), h('th', null, 'Último serviço'), h('th', { class: 'hide-sm' }, 'Equipamento'), h('th', { class: 'hide-sm' }, 'Técnico'), h('th', { class: 'num' }, 'Visitas'))),
-        body)),
+      h('div', { class: 'panel-head' }, icon('truck'), h('h3', { class: 'grow' }, 'Veículos')),
+      h('div', { class: 'veh-filters' }, toolbar, summary),
+      visits.length
+        ? h('div', { style: { overflowX: 'auto' } }, h('table', { class: 'table compact clickable veh-table' },
+          h('thead', null, h('tr', null, h('th', null, 'Data'), h('th', null, 'Serviços e técnico'), h('th', { class: 'hide-sm' }, 'Equipamento'), h('th', null, 'Placas da visita'), h('th', null, 'Status'))),
+          h('tbody', null, rows)))
+        : h('p', { class: 'muted small', style: { padding: '16px 20px' } }, q ? 'Nenhuma visita com essa placa no período.' : 'Nenhuma visita com placas no período.'),
       h('p', { class: 'faint small', style: { padding: '10px 20px' } },
-        'Clique numa placa para ver o histórico completo.',
-        o.without_plates ? ` ${o.without_plates} visita(s) sem placa digitada não aparecem aqui.` : ''));
+        'Clique numa placa para ver o histórico dela; clique na linha para abrir a visita.',
+        o.without_plates ? ` ${o.without_plates} visita(s) sem placa cadastrada não aparecem aqui.` : ''));
   }
 
   function equipmentTab() {

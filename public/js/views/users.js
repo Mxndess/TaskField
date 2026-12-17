@@ -139,7 +139,7 @@ export async function renderUsers() {
       })),
       h('p', { class: 'faint small' }, st.configured
         ? 'Desmarcado ou com erro, aquele recurso usa o OpenStreetMap. A chave fica só no servidor; o navegador nunca a recebe. No Google Cloud, deixe a chave restrita a estas 4 APIs e defina um alerta de orçamento.'
-        : 'Com a chave, o Planner acha endereços com mais precisão, sugere endereços enquanto você digita, calcula km e tempo de carro pelo Google e mostra o mapa do Google. No Google Cloud, ative Geocoding API, Places API (New), Routes API e Map Tiles API.')));
+        : 'Com a chave, o TaskField acha endereços com mais precisão, sugere endereços enquanto você digita, calcula km e tempo de carro pelo Google e mostra o mapa do Google. No Google Cloud, ative Geocoding API, Places API (New), Routes API e Map Tiles API.')));
   }
 
   async function loadGoogle() {
@@ -223,7 +223,7 @@ export async function renderUsers() {
     return h('div', { class: 'stack', style: { gap: '8px', marginTop: '6px', paddingTop: '12px', borderTop: '1px solid var(--border, rgba(255,255,255,.08))' } },
       h('div', null, h('b', null, 'Conferência pelo DNS (cPanel)'), ' ',
         c ? h('span', { class: 'badge green' }, 'Configurada') : h('span', { class: 'badge' }, 'Opcional')),
-      h('p', { class: 'faint small', style: { margin: 0 } }, 'Use se a operadora bloquear as portas 80 e 443: o Planner cria sozinho um registro TXT temporário na Zona de DNS para o Let\'s Encrypt conferir. No cPanel: Segurança → Gerenciar tokens de API.'),
+      h('p', { class: 'faint small', style: { margin: 0 } }, 'Use se a operadora bloquear as portas 80 e 443: o TaskField cria sozinho um registro TXT temporário na Zona de DNS para o Let\'s Encrypt conferir. No cPanel: Segurança → Gerenciar tokens de API.'),
       h('div', { class: 'row' }, urlIn, userIn),
       h('div', { class: 'row' }, tokenIn,
         h('button', { class: 'btn sm', onclick: save }, icon('check'), 'Salvar'),

@@ -134,6 +134,47 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.8)
 .auth-card form { display: flex; flex-direction: column; gap: 14px; }
 .auth-card .btn { margin-top: 6px; min-height: 44px; }
 
+/* Tela de entrada: mapa com a rota à esquerda, formulário à direita */
+.login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(400px, 1fr); }
+.login-art { position: relative; overflow: hidden; background: var(--deep); border-right: 1px solid var(--line); }
+.login-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.login-art .street { stroke: rgba(140,200,195, .09); stroke-width: 1.5; }
+.login-art .avenue { stroke: rgba(140,200,195, .13); stroke-width: 7; }
+.login-art .route-glow { fill: none; stroke: rgba(13,148,136, .22); stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; }
+.login-art .route-line {
+  fill: none; stroke: var(--blue); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 1; stroke-dashoffset: 1; animation: route-draw 2.4s .35s cubic-bezier(.6, 0, .2, 1) forwards;
+}
+.login-art .route-line.still { animation: none; stroke-dashoffset: 0; }
+.login-art .route-start { fill: var(--deep); stroke: var(--cyan); stroke-width: 3; }
+.login-art .route-stop { fill: var(--deep); stroke: var(--ice); stroke-width: 3; }
+.login-art .pin-halo { fill: rgba(245,158,11, .2); }
+.login-art .pin-dot { fill: var(--orange); stroke: var(--abyss); stroke-width: 3; }
+@keyframes route-draw { to { stroke-dashoffset: 0; } }
+.login-art p {
+  position: absolute; left: 56px; right: 56px; bottom: 52px; margin: 0; max-width: 22ch;
+  font-size: 1.7rem; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; color: var(--ice);
+  text-shadow: 0 2px 24px var(--deep);
+}
+.login-main { display: flex; align-items: center; justify-content: center; padding: 48px 32px; }
+.login-form { width: 100%; max-width: 360px; }
+.login-form img { display: block; width: 168px; height: auto; margin-bottom: 48px; }
+.login-form h1 { font-size: 1.85rem; line-height: 1.15; font-weight: 700; letter-spacing: -.015em; margin: 0 0 8px; }
+.login-form .lead { color: var(--mute); font-size: .95rem; margin: 0 0 32px; }
+.login-form form { display: flex; flex-direction: column; gap: 16px; }
+.login-form .btn { margin-top: 4px; min-height: 48px; font-size: .95rem; }
+.login-shortcut { display: inline-block; margin-top: 28px; font-size: .85rem; color: var(--mute); }
+.login-shortcut:hover { color: var(--ice); }
+@media (max-width: 860px) {
+  .login { grid-template-columns: 1fr; grid-template-rows: 200px 1fr; }
+  .login-art { border-right: 0; border-bottom: 1px solid var(--line); }
+  .login-art p { display: none; }
+  .login-main { align-items: flex-start; padding: 32px 16px 40px; }
+  .login-form img { width: 140px; margin-bottom: 28px; }
+  .login-form h1 { font-size: 1.6rem; }
+}
+@media (prefers-reduced-motion: reduce) { .login-art .route-line { animation: none; stroke-dashoffset: 0; } }
+
 /* ---------- Layout do app ---------- */
 .app { display: grid; grid-template-columns: var(--sidebar) 1fr; height: 100vh; }
 .sidebar {
@@ -639,6 +680,29 @@ fieldset.readonly { border: 0; margin: 0; padding: 0; min-width: 0; display: con
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grid-3 { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }
 .grid-veh { display: grid; grid-template-columns: 1fr 110px; gap: 12px; }
+.grid-veh { align-items: start; }
+/* Caixa de placas do agendamento */
+.plate-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: rgba(10,15,18, .35); }
+.plate-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; align-items: center; }
+.plate-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 6px;
+  background: var(--blue-soft); border: 1px solid var(--line-strong); color: var(--ice); font: inherit; font-size: .82rem;
+}
+.plate-chip b { font-weight: 700; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.plate-chip.warn { border-color: rgba(255, 181, 71, .6); background: rgba(255, 181, 71, .12); }
+.plate-chip.ghost { background: transparent; border-style: dashed; color: var(--mute); cursor: pointer; padding: 3px 10px 3px 6px; }
+.plate-chip.ghost:hover { color: var(--ice); border-color: var(--blue); }
+.plate-chip .icon { width: 13px; height: 13px; }
+.plate-x { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--mute); cursor: pointer; }
+.plate-x:hover { color: var(--red); background: rgba(255, 107, 107, .12); }
+.plate-add { display: flex; gap: 8px; }
+.plate-add .input { flex: 1; min-width: 0; text-transform: uppercase; }
+.plate-add .input::placeholder { text-transform: none; }
+.plate-msg { color: var(--faint); min-height: 0; }
+.plate-msg:empty { display: none; }
+.plate-msg.bad { color: var(--red); }
+.plate-suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.plate-suggest:empty { display: none; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; display: inline-block; vertical-align: middle; }
 .nowrap { white-space: nowrap; }
 .table.clickable tbody tr { cursor: pointer; }
@@ -937,3 +1001,18 @@ button.cal-event.tech-visit { text-align: left; border: 0; font: inherit; cursor
 .cal-event.tech-visit.confirmed { box-shadow: inset 3px 0 0 var(--cyan); }
 .cal-event.tech-visit.done { box-shadow: inset 3px 0 0 var(--green); opacity: .75; }
 .cal-event.tech-visit.late { box-shadow: inset 3px 0 0 var(--red); }
+
+/* Aba Veículos do cliente: filtro por período e placas agrupadas por visita */
+.veh-filters { display: flex; flex-direction: column; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.veh-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.veh-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.veh-date { display: flex; align-items: center; gap: 6px; }
+.veh-date .input { width: 150px; min-height: 34px; padding: 4px 8px; }
+.veh-search { width: 170px; min-height: 34px; margin-left: auto; }
+.veh-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .88rem; color: var(--mute); }
+.veh-summary b { color: var(--ice); }
+.veh-plates { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.veh-plates .plate-chip { cursor: pointer; padding: 2px 8px; }
+.veh-plates .plate-chip:hover { border-color: var(--blue); }
+.veh-plates .plate-chip.hit { background: rgba(245,158,11, .18); border-color: var(--orange); }
+@media (max-width: 860px) { .veh-search { margin-left: 0; width: 100%; } }
